@@ -105,6 +105,7 @@ android {
     defaultConfig {
         // 包名同样保持不变：改 applicationId 等于换一个 App，老用户无法覆盖安装
         applicationId = "com.example.c001apk"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 24
         targetSdk = 34
         versionCode = verCode
@@ -140,6 +141,10 @@ android {
             buildConfigField("boolean", "HTTP_LOG", (channel == "debug" || name == "debug").toString())
         }
         release {
+            if (channel == "perf") {
+                applicationIdSuffix = ".perf"
+                manifestPlaceholders["appLabel"] = "c001apk next · 性能版"
+            }
             // 拼出完整版本名：c001apk_next-V1.0.2-release
             versionNameSuffix = "-$channel"
             isMinifyEnabled = true
