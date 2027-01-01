@@ -12,6 +12,7 @@ import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.TextUtils
 import android.text.style.AlignmentSpan
 import android.text.style.ClickableSpan
 import android.text.style.ReplacementSpan
@@ -23,7 +24,6 @@ import com.example.c001apk.view.CenteredImageSpan
 import com.example.c001apk.view.MyURLSpan
 import com.google.android.material.color.MaterialColors
 import io.noties.markwon.core.spans.CodeBlockSpan
-import java.util.regex.Pattern
 
 object SpannableStringBuilderUtil {
 
@@ -44,55 +44,78 @@ object SpannableStringBuilderUtil {
     ): SpannableStringBuilder {
         // 代码块复制按钮的占位符可能在文本被二次渲染时残留，先剔除
         val src = text.replace(PLACEHOLDER, "")
-        val mess: Spanned =
-            if (MarkdownUtils.isMarkdown(src))
-                MarkdownUtils.parse(mContext, src, availWidth)
-            else
-                Html.fromHtml(
-                    src.replace("\n", "<br/>"),
-                    Html.FROM_HTML_MODE_COMPACT
-                )
-        val builder = SpannableStringBuilder(mess)
-        val urls = builder.getSpans(
-            0, mess.length,
-            URLSpan::class.java
-        )
-        urls.forEach {
-            val url = MarkdownUtils.cleanUrl(it.url)
+        val markdown = MarkdownUtils.isMarkdown(src)
+        val parsed: CharSequence = when {
+            markdown -> MarkdownUtils.parse(mContext, src, availWidth)
+            canSkipHtml(src) -> src
+            else -> Html.fromHtml(src.replace("\n", "<br/>"), Html.FROM_HTML_MODE_COMPACT)
+        }
+        // 只复用本次解析新建的 builder；链接、图片和回调始终属于当前绑定。
+        val builder = parsed as? SpannableStringBuilder ?: SpannableStringBuilder(parsed)
+        if (parsed is Spanned) {
+            replaceLinks(mContext, builder, imgList, showMoreReply)
+            if (linkAsChip) addLinkChips(mContext, builder)
+        }
+        addEmojiSpans(mContext, builder, size)
+        if (markdown) addCodeCopyButtons(mContext, builder)
+        return builder
+    }
+
+    // Html.fromHtml 会解码实体、折叠行首和重复空格，底层解析器还会规范化控制字符。
+    private fun canSkipHtml(text: String): Boolean {
+        var previousSpace = true
+        for (c in text) {
+            if (c == '<' || c == '&' || c < ' ' || c in '\u007F'..'\u009F' || c == '\uFEFF') return false
+            if (c == ' ' && previousSpace) return false
+            previousSpace = c == ' '
+        }
+        return true
+    }
+
+    private fun replaceLinks(
+        context: Context,
+        builder: SpannableStringBuilder,
+        imgList: List<String>?,
+        showMoreReply: (() -> Unit)?
+    ) {
+        builder.getSpans(0, builder.length, URLSpan::class.java).forEach {
+            val raw = it.url
+            val url = MarkdownUtils.cleanUrl(raw)
             val start = builder.getSpanStart(it)
             var end = builder.getSpanEnd(it)
-            // 服务端会把 "…(url)" 整段识别成链接（尾随标点被吞），
-            // 显示文本等于 URL 时按清洗后的长度收缩 span，避免标点被染成链接
-            if (builder.subSequence(start, end).toString() == it.url)
+            // 仅在 URL 清洗后变短且原标签就是 URL 时收缩；不要为比较复制一份富文本。
+            if (url.length < raw.length && end - start == raw.length && builder.startsWith(raw, start))
                 end = start + url.length
             val flags = builder.getSpanFlags(it)
-            builder.setSpan(MyURLSpan(mContext, url, imgList, showMoreReply), start, end, flags)
+            builder.setSpan(MyURLSpan(context, url, imgList, showMoreReply), start, end, flags)
             builder.removeSpan(it)
         }
-        // 私信气泡里的「查看链接」要一眼能认出来（见 layout 里的 app:linkAsChip）
-        if (linkAsChip) addLinkChips(mContext, builder)
-        if (PrefManager.showEmoji) {
-            val pattern = Pattern.compile("\\[[^\\]]+\\]")
-            val matcher = pattern.matcher(builder)
-            while (matcher.find()) {
-                val group = matcher.group()
-                EmojiUtils.drawable(mContext, group)?.let { emoji ->
-                    if (group in EmojiUtils.badges.keys && group != "[图片]")
+    }
+
+    private fun addEmojiSpans(context: Context, builder: SpannableStringBuilder, size: Float) {
+        // 在实体解码后查找；没有 '[' 的正文也无需读表情偏好。
+        var start = builder.indexOf('[')
+        if (start < 0 || !PrefManager.showEmoji) return
+        val emojiSize = (size * 1.3).toInt()
+        while (start >= 0) {
+            val close = builder.indexOf(']', start + 1)
+            if (close < 0) break
+            if (close > start + 1) {
+                val group = TextUtils.substring(builder, start, close + 1)
+                EmojiUtils.drawable(context, group)?.let { emoji ->
+                    if (group in EmojiUtils.badges && group != "[图片]")
                         emoji.setBounds(0, 0, (size * 2).toInt(), size.toInt())
                     else
-                        emoji.setBounds(0, 0, (size * 1.3).toInt(), (size * 1.3).toInt())
-                    val imageSpan = CenteredImageSpan(emoji, (size * 1.3).toInt(), group)
+                        emoji.setBounds(0, 0, emojiSize, emojiSize)
                     builder.setSpan(
-                        imageSpan,
-                        matcher.start(),
-                        matcher.end(),
+                        CenteredImageSpan(emoji, emojiSize, group),
+                        start, close + 1,
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                 }
             }
+            start = builder.indexOf('[', close + 1)
         }
-        addCodeCopyButtons(mContext, builder)
-        return builder
     }
 
     // ---------------- 代码块复制按钮 ----------------
@@ -226,7 +249,7 @@ object SpannableStringBuilderUtil {
                 val start = builder.getSpanStart(span)
                 val end = builder.getSpanEnd(span)
                 if (start < 0 || end <= start) return@forEach
-                if (builder.subSequence(start, end).toString() != LINK_CHIP_LABEL) return@forEach
+                if (end - start != LINK_CHIP_LABEL.length || !builder.startsWith(LINK_CHIP_LABEL, start)) return@forEach
                 builder.setSpan(
                     LinkChipSpan(context),
                     start, end,

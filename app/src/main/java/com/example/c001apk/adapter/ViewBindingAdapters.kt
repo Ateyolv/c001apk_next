@@ -9,7 +9,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.view.View
 import android.widget.TextView
-import androidx.constraintlayout.widget.ConstraintLayout
+import com.bumptech.glide.Glide
 import androidx.core.text.method.LinkMovementMethodCompat
 import androidx.core.view.isVisible
 import androidx.databinding.BindingAdapter
@@ -27,7 +27,6 @@ import com.example.c001apk.util.dp
 import com.example.c001apk.view.LinkTextView
 import com.example.c001apk.view.ninegridimageview.NineGridImageView
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.imageview.ShapeableImageView
 
 @BindingAdapter("setExtraPic")
 fun setExtraPic(imageView: ImageView, extraPic: String?) {
@@ -162,12 +161,11 @@ fun setFeedCover(imageView: NineGridImageView, cover: String?) {
 }
 
 private fun setNineGridImage(imageView: NineGridImageView, url: String?, thumbnail: Boolean) {
-    if (url.isNullOrEmpty()) return
-    val urlList = ArrayList<String>()
-    urlList.add(if (thumbnail) "$url.s.jpg" else url)
-    val imageLp = ImageUtil.getImageLp(url)
-    imageView.imgWidth = imageLp.first
-    imageView.imgHeight = imageLp.second
+    if (url.isNullOrEmpty()) {
+        imageView.setUrlList(emptyList())
+        return
+    }
+    val urlList = listOf(if (thumbnail) "$url.s.jpg" else url)
     imageView.isCompress = true
     imageView.setUrlList(urlList)
 }
@@ -179,53 +177,40 @@ fun setRows(
     relationRows: ArrayList<HomeFeedResponse.RelationRows>?,
     isFeedContent: Boolean?
 ) {
-    linearLayout.removeAllViews()
-    relationRows?.let {
-        val dataList = it.toMutableList()
-        targetRow?.id?.let {
-            dataList.add(
-                0,
-                HomeFeedResponse.RelationRows(
-                    targetRow.id,
-                    targetRow.logo,
-                    targetRow.title,
-                    targetRow.url,
-                    targetRow.targetType.toString()
-                )
+    // 同一位置复用已有胶囊，只补齐/移除差额。绑定时总是更新图片和点击目标。
+    val rows = relationRows.orEmpty()
+    val target = targetRow?.takeIf { it.id != null && relationRows != null }
+    val offset = if (target == null) 0 else 1
+    val count = rows.size + offset
+    val context = linearLayout.context
+    while (linearLayout.childCount > count) {
+        val index = linearLayout.childCount - 1
+        val icon = linearLayout.getChildAt(index).findViewById<ImageView>(R.id.iconMiniScrollCard)
+        Glide.with(icon).clear(icon)
+        linearLayout.removeViewAt(index)
+    }
+    for (index in 0 until count) {
+        val row = if (index == 0 && target != null) {
+            HomeFeedResponse.RelationRows(
+                requireNotNull(target.id), target.logo, target.title, target.url, target.targetType.toString()
             )
+        } else rows[index - offset]
+        val view = linearLayout.getChildAt(index) ?: LayoutInflater.from(context).inflate(
+            R.layout.item_home_icon_mini_scroll_card_item, linearLayout, false
+        ).also {
+            if (isFeedContent == true) it.setBackgroundResource(R.drawable.round_corners_20)
+            if (index > 0) (it.layoutParams as LinearLayout.LayoutParams).marginStart = 5.dp
+            linearLayout.addView(it)
         }
-        val context = linearLayout.context
-        dataList.forEachIndexed { index, relationRows ->
-            val view = LayoutInflater.from(context).inflate(
-                R.layout.item_home_icon_mini_scroll_card_item, linearLayout, false
-            )
-            if (isFeedContent == true)
-                view.background = context.getDrawable(R.drawable.round_corners_20)
-            if (index != 0) {
-                view.layoutParams = ConstraintLayout.LayoutParams(
-                    ConstraintLayout.LayoutParams.WRAP_CONTENT,
-                    ConstraintLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(5.dp, 0, 0, 0)
-                }
-            }
-            view.findViewById<TextView>(R.id.title).text = relationRows.title
-            ImageUtil.showIMG(
-                view.findViewById<ShapeableImageView>(R.id.iconMiniScrollCard), relationRows.logo
-            )
-
-            view.setOnClickListener {
-                NetWorkUtil.openLinkDyh(
-                    relationRows.entityType,
-                    context,
-                    relationRows.url,
-                    relationRows.id,
-                    relationRows.title
-                )
-            }
-            linearLayout.addView(view)
+        view.findViewById<TextView>(R.id.title).text = row.title
+        val icon = view.findViewById<ImageView>(R.id.iconMiniScrollCard)
+        if (row.logo.isNullOrEmpty()) {
+            Glide.with(icon).clear(icon)
+            icon.setImageDrawable(null)
+        } else ImageUtil.showIMG(icon, row.logo)
+        view.setOnClickListener {
+            NetWorkUtil.openLinkDyh(row.entityType, context, row.url, row.id, row.title)
         }
-
     }
 }
 
@@ -236,25 +221,21 @@ fun setGridView(
     picArr: List<String>?,
     feedType: String?
 ) {
-    if (!picArr.isNullOrEmpty()) {
-        imageView.isVisible = true
-        if (picArr.size == 1 || feedType in listOf("feedArticle", "trade")) {
-            val imageLp = ImageUtil.getImageLp(pic ?: picArr[0])
-            imageView.imgWidth = imageLp.first
-            imageView.imgHeight = imageLp.second
-        }
-        imageView.apply {
-            val urlList: MutableList<String> = ArrayList()
-            if (feedType in listOf("feedArticle", "trade") && imgWidth > imgHeight)
-                if (!pic.isNullOrEmpty()) urlList.add("$pic.s.jpg")
-                else urlList.add("${picArr[0]}.s.jpg")
-            else
-                urlList.addAll(picArr.map { "$it.s.jpg" })
-            setUrlList(urlList)
-        }
-    } else {
+    if (picArr.isNullOrEmpty()) {
+        imageView.setUrlList(emptyList())
         imageView.isVisible = false
+        return
     }
+    imageView.isVisible = true
+    val useCover = feedType == "feedArticle" || feedType == "trade"
+    val primary = pic?.takeIf { it.isNotEmpty() } ?: picArr[0]
+    val landscapeCover = useCover && ImageUtil.getImageLp(primary).let { it.first > it.second }
+    val urls = if (landscapeCover) {
+        listOf("$primary.s.jpg")
+    } else {
+        picArr.map { "$it.s.jpg" }
+    }
+    imageView.setUrlList(urls)
 }
 
 @BindingAdapter("setLike")

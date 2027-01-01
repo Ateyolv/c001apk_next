@@ -52,6 +52,8 @@ abstract class BaseViewFragment<VM : BaseViewModel> : Fragment() {
     }
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
+        binding.recyclerView.layoutManager = null
         super.onDestroyView()
         _binding = null
     }

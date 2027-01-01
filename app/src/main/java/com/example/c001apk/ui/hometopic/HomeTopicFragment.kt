@@ -3,7 +3,6 @@ package com.example.c001apk.ui.hometopic
 import android.os.Bundle
 import android.view.View
 import androidx.core.view.isVisible
-import androidx.fragment.app.FragmentTransaction
 import androidx.fragment.app.viewModels
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -146,9 +145,15 @@ class HomeTopicFragment : BaseFragment<FragmentHomeTopicBinding>(),
     override fun onLabelClicked(position: Int) {
         viewModel.position = position
         scrollToCenter()
-        val transaction: FragmentTransaction = childFragmentManager.beginTransaction()
-        hideFragment(transaction)
-        if (childFragmentManager.findFragmentByTag("$position") == null) {
+        // hide() 会让所有浏览过的分类继续持有列表和图片；detach() 只释放视图。
+        val manager = childFragmentManager
+        val selected = manager.findFragmentByTag("$position")
+        if (selected?.isAdded == true && !selected.isHidden) return
+        val transaction = manager.beginTransaction().setReorderingAllowed(true)
+        manager.fragments.forEach { child ->
+            if (child.id == R.id.frameView && child !== selected) transaction.detach(child)
+        }
+        if (selected == null) {
             transaction.add(
                 R.id.frameView,
                 HomeTopicContentFragment.newInstance(
@@ -158,11 +163,10 @@ class HomeTopicFragment : BaseFragment<FragmentHomeTopicBinding>(),
                 "$position"
             )
         } else {
-            childFragmentManager.findFragmentByTag("$position")?.let {
-                transaction.show(it)
-            }
+            if (selected.isDetached) transaction.attach(selected)
+            if (selected.isHidden) transaction.show(selected)
         }
-        transaction.commit()
+        transaction.commitNow()
     }
 
     private fun scrollToCenter() {
@@ -170,13 +174,4 @@ class HomeTopicFragment : BaseFragment<FragmentHomeTopicBinding>(),
         scroller.targetPosition = viewModel.position
         binding.recyclerView.layoutManager?.startSmoothScroll(scroller)
     }
-
-    private fun hideFragment(transaction: FragmentTransaction) {
-        for (position in 0 until viewModel.tabList.size) {
-            childFragmentManager.findFragmentByTag("$position")?.let {
-                transaction.hide(it)
-            }
-        }
-    }
-
 }

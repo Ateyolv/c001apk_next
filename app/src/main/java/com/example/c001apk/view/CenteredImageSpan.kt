@@ -5,8 +5,11 @@ import android.graphics.Paint
 import android.graphics.drawable.Drawable
 import android.text.style.ImageSpan
 
-class CenteredImageSpan(drawableRes: Drawable, private val size: Int, private val group: String?) :
+class CenteredImageSpan(drawableRes: Drawable, private val size: Int, group: String?) :
     ImageSpan(drawableRes) {
+
+    private val isRoleBadge = group == "[楼主]" || group == "[层主]" || group == "[置顶]"
+    private val metrics = Paint.FontMetricsInt()
 
     override fun getSize(
         paint: Paint,
@@ -15,7 +18,7 @@ class CenteredImageSpan(drawableRes: Drawable, private val size: Int, private va
         end: Int,
         fm: Paint.FontMetricsInt?
     ): Int {
-        return if (group in listOf("[楼主]", "[层主]", "[置顶]"))
+        return if (isRoleBadge)
             super.getSize(paint, text, start, end, fm)
         else size
     }
@@ -28,8 +31,8 @@ class CenteredImageSpan(drawableRes: Drawable, private val size: Int, private va
         // image to draw
         val b = drawable
         // font metrics of text to be replaced
-        val fm = paint.fontMetricsInt
-        val transY = ((y + fm.descent + y + fm.ascent) / 2
+        paint.getFontMetricsInt(metrics)
+        val transY = ((y + metrics.descent + y + metrics.ascent) / 2
                 - b.bounds.bottom / 2)
         canvas.save()
         canvas.translate(x, transY.toFloat())

@@ -183,6 +183,8 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
             binding.reply.isVisible = false
     }
 
+    private val spanPositions by lazy { IntArray(sLayoutManager.spanCount) }
+
     private fun initScroll() {
         binding.recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
@@ -190,7 +192,7 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     lastVisibleItemPosition =
                         if (isPortrait) mLayoutManager.findLastVisibleItemPosition()
-                        else sLayoutManager.findLastVisibleItemPositions(null).max()
+                        else sLayoutManager.findLastVisibleItemPositions(spanPositions).max()
 
                     if (lastVisibleItemPosition + 1 == binding.recyclerView.adapter?.itemCount
                         && !viewModel.isEnd && !viewModel.isRefreshing && !viewModel.isLoadMore
@@ -205,19 +207,21 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
                 super.onScrolled(recyclerView, dx, dy)
                 firstVisibleItemPosition =
                     if (isPortrait) mLayoutManager.findFirstVisibleItemPosition()
-                    else sLayoutManager.findFirstVisibleItemPositions(null).min()
-                // 预取要看正文最后一项露出来没有，所以末位每帧也跟着更新一次
-                // （常规分页那处只在停手时更新，那个时机够用，这里等不了）
-                lastVisibleItemPosition =
-                    if (isPortrait) mLayoutManager.findLastVisibleItemPosition()
-                    else sLayoutManager.findLastVisibleItemPositions(null).max()
-                // 内容里的作者行被顶掉多少，顶栏作者行就往上滑多少：滑到 1 时正好落到标题的位置。
-                // 不写成"过了阈值就切"，是因为要跟着手指走（活动页那种顶掉+挪位），不是到点瞬切
-                val progress =
-                    if (firstVisibleItemPosition in (0..1)) scrollYDistance / titleSwitchDistance
-                    else 1f
-                applyTitleSwitch(progress)
-                preloadReplyIfNeeded()
+                    else sLayoutManager.findFirstVisibleItemPositions(spanPositions).min()
+                // 作者行完全归位且原卡已回收后，滚动评论无需重复查找标题和更新属性。
+                // 保留布局变化 (dy == 0)、回滑和首次离屏的处理，确保原卡透明度恢复。
+                if (firstVisibleItemPosition <= 1 || titleSwitchProgress < 1f ||
+                    contentRowItem != null || dy == 0
+                ) {
+                    val progress = if (firstVisibleItemPosition in 0..1)
+                        scrollYDistance / titleSwitchDistance else 1f
+                    applyTitleSwitch(progress)
+                }
+                if (!replyPreloaded && !viewModel.isEnd) {
+                    lastVisibleItemPosition = if (isPortrait) mLayoutManager.findLastVisibleItemPosition()
+                    else sLayoutManager.findLastVisibleItemPositions(spanPositions).max()
+                    preloadReplyIfNeeded()
+                }
             }
         })
     }

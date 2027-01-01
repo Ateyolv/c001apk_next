@@ -45,7 +45,10 @@ class HomeFeedFragment : BaseAppFragment<HomeFeedViewModel>(), IOnTabClickListen
 
     @Inject
     lateinit var viewModelAssistedFactory: HomeFeedViewModel.Factory
-    override val viewModel by viewModels<HomeFeedViewModel> {
+    // 从远端标签切回头条时重建视图，保留已读到的列表和分页。其他频道独立管理数据。
+    override val viewModel by viewModels<HomeFeedViewModel>(ownerProducer = {
+        if (arguments?.getString("type") == "feed") requireParentFragment() else this
+    }) {
         HomeFeedViewModel.provideFactory(
             viewModelAssistedFactory,
             getLastingInstallTime(requireContext())

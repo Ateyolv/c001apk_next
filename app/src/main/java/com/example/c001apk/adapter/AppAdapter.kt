@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.PopupMenu
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.databinding.ViewDataBinding
@@ -160,14 +159,6 @@ class AppAdapter(
                 )
             )
 
-            val lp = ConstraintLayout.LayoutParams(0, ConstraintLayout.LayoutParams.WRAP_CONTENT)
-            lp.setMargins(if (data.infoHtml.isNullOrEmpty()) 10.dp else 5.dp, 0, 0, 0)
-            lp.topToBottom = binding.uname.id
-            lp.startToEnd = binding.from.id
-            // 设备串要停在「置顶 / 仅自己可见」两个小标记左侧（两个都隐藏时自动延伸到最右）
-            lp.endToEnd = binding.topBadge.id
-            binding.device.layoutParams = lp
-
             bindMessageMore(data)
             // 视频槽：非视频动态（以及视频动态拿不到可播地址）内部会自己整块隐藏
             binding.videoPart.bind(data)
@@ -225,30 +216,26 @@ class AppAdapter(
         val listener: ItemListener
     ) :
         BaseViewHolder<ViewDataBinding>(binding) {
-        override fun bind(data: HomeFeedResponse.Data) {
-            data.entities?.let {
-                var currentPosition = 0
-                binding.viewPager.adapter = ImageCarouselCardAdapter(listener).also { adapter ->
-                    adapter.submitList(it)
+        init {
+            // 回调和 ViewHolder 同寿命；不要在每次 bind 时捕获一份旧的 entities。
+            val pager = binding.viewPager
+            pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageScrollStateChanged(state: Int) {
+                    if (state != ViewPager2.SCROLL_STATE_IDLE) return
+                    val count = pager.adapter?.itemCount ?: return
+                    if (count <= 2) return
+                    when (pager.currentItem) {
+                        0 -> pager.setCurrentItem(count - 2, false)
+                        count - 1 -> pager.setCurrentItem(1, false)
+                    }
                 }
-                binding.viewPager.registerOnPageChangeCallback(object :
-                    ViewPager2.OnPageChangeCallback() {
-                    override fun onPageSelected(position: Int) {
-                        currentPosition = position
-                    }
+            })
+        }
 
-                    override fun onPageScrollStateChanged(state: Int) {
-                        if (state == ViewPager2.SCROLL_STATE_IDLE) {
-                            if (currentPosition == 0) {
-                                binding.viewPager.setCurrentItem(it.size - 2, false)
-                            } else if (currentPosition == it.size - 1) {
-                                binding.viewPager.setCurrentItem(1, false)
-                            }
-                        }
-                    }
-                })
-                binding.viewPager.setCurrentItem(1, false)
-            }
+        override fun bind(data: HomeFeedResponse.Data) {
+            val items = data.entities.orEmpty()
+            binding.viewPager.adapter = ImageCarouselCardAdapter(listener).also { it.submitList(items) }
+            if (items.size > 2) binding.viewPager.setCurrentItem(1, false)
         }
     }
 

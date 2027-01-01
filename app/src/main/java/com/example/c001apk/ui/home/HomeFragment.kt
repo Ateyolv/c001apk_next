@@ -152,7 +152,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(), IOnTabClickContainer {
         renderedTabs = enableList
         followToCloud = cloud
         tabMediator?.detach()
-        binding.viewPager.offscreenPageLimit = enableList.size
+        // 仅预布局相邻页；不要在首帧创建所有频道的列表和子 Fragment。
+        binding.viewPager.offscreenPageLimit = 1
         val existing = pageAdapter
         if (existing == null) {
             pageAdapter = object : FragmentStateAdapter(this) {

@@ -3,13 +3,6 @@ package com.example.c001apk.view
 import android.content.Context
 import android.util.AttributeSet
 import android.widget.ViewFlipper
-import androidx.fragment.app.findFragment
-import androidx.lifecycle.lifecycleScope
-import com.example.c001apk.ui.base.BaseViewFragment
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * From LibChecker
@@ -20,14 +13,21 @@ class CustomViewFlipper : ViewFlipper {
 
     private var mOnDisplayedChildChangedListener: OnDisplayedChildChangedListener? = null
 
+    private var pendingChild = 0
+    private val updateFooter = Runnable { mOnDisplayedChildChangedListener?.onChanged(pendingChild) }
+
     override fun setDisplayedChild(whichChild: Int) {
         super.setDisplayedChild(whichChild)
-        findFragment<BaseViewFragment<*>>().lifecycleScope.launch(Dispatchers.IO) {
-            delay(250)
-            withContext(Dispatchers.Main) {
-                mOnDisplayedChildChangedListener?.onChanged(whichChild)
-            }
-        }
+        if (mOnDisplayedChildChangedListener == null) return
+        pendingChild = whichChild
+        // 只需在最近一次列表更新布局稳定后检查底部留白，避免为每次回填切换两次线程。
+        removeCallbacks(updateFooter)
+        postDelayed(updateFooter, 250L)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(updateFooter)
+        super.onDetachedFromWindow()
     }
 
     fun getOnDisplayedChildChangedListener() = mOnDisplayedChildChangedListener

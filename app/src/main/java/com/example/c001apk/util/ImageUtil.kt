@@ -70,6 +70,9 @@ object ImageUtil {
     private lateinit var imagesDir: File
     private lateinit var imageCheckDir: File
 
+    internal fun shouldDimImages(view: View): Boolean =
+        ResourceUtils.isNightMode(view.context.resources.configuration) && PrefManager.isColorFilter
+
     @SuppressLint("CheckResult")
     /**
      * @param onFail 加载失败时回调（2026-10-25 加 ✓ 默认 null ✓ 老调用方不受影响 ✓）
@@ -94,17 +97,13 @@ object ImageUtil {
                 url.http2https,
                 LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
             )
-            Glide
-                .with(view).apply {
-                    if (localPath == null && url.endsWith(".gif"))
-                        asGif()
-                }
-                .load(model).apply {
+            // The Drawable pipeline also decodes animated GIFs. asGif() would create a
+            // separate builder, not configure the RequestManager used for this load.
+            Glide.with(view).load(model)
+                .apply {
                     if (isCover) {
                         transform(ColorFilterTransformation(coverOverlayColor ?: Color.parseColor("#8A000000")))
-                    } else if (ResourceUtils.isNightMode(view.context.resources.configuration)
-                        && PrefManager.isColorFilter
-                    ) {
+                    } else if (shouldDimImages(view)) {
                         transform(
                             CenterCrop(),
                             ColorFilterTransformation(Color.parseColor("#2D000000"))
@@ -155,7 +154,7 @@ object ImageUtil {
         val transforms = mutableListOf<com.bumptech.glide.load.Transformation<android.graphics.Bitmap>>()
         if (!gif) transforms.add(LongImageTopCropTransformation())
         transforms.add(FitCenter())
-        if (ResourceUtils.isNightMode(view.context.resources.configuration) && PrefManager.isColorFilter) {
+        if (shouldDimImages(view)) {
             transforms.add(ColorFilterTransformation(Color.parseColor("#2D000000")))
         }
         Glide.with(view).load(model)

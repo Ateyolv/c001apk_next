@@ -69,45 +69,54 @@ class FeedVideoView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    private val cover = ImageView(context).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        setBackgroundColor(
-            MaterialColors.getColor(
-                this@FeedVideoView,
-                com.google.android.material.R.attr.colorSurfaceVariant,
-                0
-            )
-        )
+    // 每个动态都包含这个槽位；普通图文不应创建任何视频子控件。
+    private lateinit var cover: ImageView
+    private lateinit var playIcon: ImageView
+    private lateinit var loading: ProgressBar
+    private lateinit var durationText: TextView
+    private lateinit var progressBar: ProgressBar
+    private var playerView: PlayerView? = null
+
+    private fun buildPoster() {
+        cover = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(MaterialColors.getColor(
+                this@FeedVideoView, com.google.android.material.R.attr.colorSurfaceVariant, 0
+            ))
+        }
+        playIcon = ImageView(context).apply { setImageResource(R.drawable.ic_feed_play) }
+        loading = ProgressBar(context).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(MaterialColors.getColor(
+                this@FeedVideoView, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.WHITE
+            ))
+        }
+        durationText = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setBackgroundResource(R.drawable.bg_video_duration)
+            setPadding(6.dp, 2.dp, 6.dp, 2.dp)
+        }
+        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = PROGRESS_MAX
+            progressDrawable = context.getDrawable(R.drawable.bg_video_progress)
+        }
+        addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(playIcon, LayoutParams(48.dp, 48.dp, Gravity.CENTER))
+        addView(loading, LayoutParams(36.dp, 36.dp, Gravity.CENTER))
+        addView(progressBar, LayoutParams(LayoutParams.MATCH_PARENT, 2.dp, Gravity.BOTTOM))
+        addView(durationText, LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM
+        ).apply { setMargins(0, 0, 10.dp, 10.dp) })
     }
-    private val playIcon = ImageView(context).apply {
-        setImageResource(R.drawable.ic_feed_play)
-    }
-    private val loading = ProgressBar(context).apply {
-        isIndeterminate = true
-        indeterminateTintList = ColorStateList.valueOf(
-            MaterialColors.getColor(
-                this@FeedVideoView,
-                com.google.android.material.R.attr.colorOnSurfaceVariant,
-                Color.WHITE
-            )
-        )
-    }
-    private val durationText = TextView(context).apply {
-        setTextColor(0xFFFFFFFF.toInt())
-        textSize = 12f
-        setBackgroundResource(R.drawable.bg_video_duration)
-        setPadding(6.dp, 2.dp, 6.dp, 2.dp)
-    }
-    private val progressBar = ProgressBar(
-        context, null, android.R.attr.progressBarStyleHorizontal
-    ).apply {
-        max = PROGRESS_MAX
-        progressDrawable = context.getDrawable(R.drawable.bg_video_progress)
-    }
-    private val playerView = PlayerView(context).apply {
-        useController = false
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        setShutterBackgroundColor(Color.TRANSPARENT)
+
+    // PlayerView 内含 SurfaceView 和控制器布局，点播时才插到封面与按钮之间。
+    private fun playbackView(): PlayerView = playerView ?: PlayerView(context).also {
+        it.useController = false
+        it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        it.setShutterBackgroundColor(Color.TRANSPARENT)
+        addView(it, 1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        playerView = it
     }
 
     private var player: ExoPlayer? = null
@@ -133,25 +142,6 @@ class FeedVideoView @JvmOverloads constructor(
     }
 
     init {
-        addView(cover, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(playerView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(playIcon, LayoutParams(48.dp, 48.dp, Gravity.CENTER))
-        addView(loading, LayoutParams(36.dp, 36.dp, Gravity.CENTER))
-        addView(
-            progressBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, 2.dp, Gravity.BOTTOM)
-        )
-        addView(
-            durationText,
-            LayoutParams(
-                LayoutParams.WRAP_CONTENT,
-                LayoutParams.WRAP_CONTENT,
-                Gravity.END or Gravity.BOTTOM
-            ).apply { setMargins(0, 0, 10.dp, 10.dp) }
-        )
-        playerView.visibility = View.GONE
-        progressBar.visibility = View.GONE
-        loading.visibility = View.GONE
         visibility = View.GONE
     }
 
@@ -165,11 +155,21 @@ class FeedVideoView @JvmOverloads constructor(
         playFailed = false
         releasePlayer()
 
+        if (!this.video?.poster.isNullOrEmpty() && video?.poster.isNullOrEmpty()) {
+            com.bumptech.glide.Glide.with(cover).clear(cover)
+        }
         this.video = video
         if (video == null) {
             visibility = View.GONE
+            if (isClickable) {
+                setOnClickListener(null)
+                isClickable = false
+            }
+            playerView?.let { removeView(it) }
+            playerView = null
             return
         }
+        if (!::cover.isInitialized) buildPoster()
         visibility = View.VISIBLE
         aspect = video.aspectRatio
         durationText.text = video.duration
@@ -210,15 +210,12 @@ class FeedVideoView @JvmOverloads constructor(
         )
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (scope == null) scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    }
-
     override fun onDetachedFromWindow() {
-        releasePlayer()
         resolveJob?.cancel()
         resolveJob = null
+        resolving = false
+        releasePlayer()
+        if (video != null) applyState()
         scope?.cancel()
         scope = null
         super.onDetachedFromWindow()
@@ -226,6 +223,8 @@ class FeedVideoView @JvmOverloads constructor(
 
     private fun onSlotClick() {
         val video = video ?: return
+        if (!isAttachedToWindow) return
+        if (scope == null) scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val existing = player
         if (existing != null) {
             if (existing.isPlaying) existing.pause() else existing.play()
@@ -270,19 +269,28 @@ class FeedVideoView @JvmOverloads constructor(
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = true
             addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (this@FeedVideoView.player !== this@apply) return
+                    if (isPlaying) startProgressLoop() else progressJob?.cancel()
+                    applyState()
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
+                    if (this@FeedVideoView.player !== this@apply) return
                     playFailed = true
                     releasePlayer()
                     applyState()
                 }
             })
-            prepare()
         }
         player = exo
-        playerView.player = exo
-        playerView.visibility = View.VISIBLE
+        playbackView().apply {
+            player = exo
+            visibility = View.VISIBLE
+        }
         cover.visibility = View.INVISIBLE
-        startProgressLoop()
+        progressBar.progress = 0
+        exo.prepare()
         applyState()
     }
 
@@ -331,18 +339,14 @@ class FeedVideoView @JvmOverloads constructor(
     private fun releasePlayer() {
         progressJob?.cancel()
         progressJob = null
-        val exo = player
-        if (exo != null) {
+        val exo = player ?: return
+        player = null
+        playerView?.apply {
             player = null
-            runCatching {
-                exo.stop()
-                exo.release()
-            }
+            visibility = View.GONE
         }
-        playerView.player = null
-        playerView.visibility = View.GONE
         cover.visibility = View.VISIBLE
-        if (video != null) applyState()
+        exo.release()
     }
 
     private companion object {

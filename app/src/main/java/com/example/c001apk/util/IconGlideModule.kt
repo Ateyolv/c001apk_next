@@ -9,7 +9,6 @@ import com.bumptech.glide.annotation.GlideModule
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.Options
 import com.bumptech.glide.load.data.DataFetcher
-import com.bumptech.glide.load.engine.executor.GlideExecutor
 import com.bumptech.glide.load.model.ModelLoader
 import com.bumptech.glide.load.model.ModelLoaderFactory
 import com.bumptech.glide.load.model.MultiModelLoaderFactory
@@ -60,19 +59,24 @@ class IconModelLoader(private val context: Context) : ModelLoader<LocalAppIcon, 
 
 class IconDataFetcher(private val context: Context, private val packageName: String) :
     DataFetcher<Drawable> {
+    @Volatile private var cancelled = false
+
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in Drawable>) {
-        GlideExecutor.newAnimationExecutor().execute {
-            val icon = AppUtils.getIcon(context, packageName)
-            callback.onDataReady(icon)
+        // Glide already invokes loadData on a source worker; don't allocate a pool per icon.
+        val icon = try {
+            if (cancelled) null else AppUtils.getIcon(context, packageName)
+        } catch (e: Exception) {
+            callback.onLoadFailed(e)
+            return
         }
+        // A PackageManager lookup in progress can't be interrupted. Still finish the fetch job.
+        callback.onDataReady(if (cancelled) null else icon)
     }
 
-    override fun cleanup() {
-
-    }
+    override fun cleanup() = Unit
 
     override fun cancel() {
-
+        cancelled = true
     }
 
     override fun getDataClass(): Class<Drawable> {

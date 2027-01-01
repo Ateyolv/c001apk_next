@@ -12,7 +12,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
-import androidx.viewpager2.widget.ViewPager2
 import com.example.c001apk.R
 import com.example.c001apk.databinding.BaseTablayoutViewpagerBinding
 import com.example.c001apk.ui.home.IOnTabClickContainer
@@ -28,6 +27,7 @@ abstract class BasePagerFragment : Fragment(), IOnTabClickContainer {
 
     private var _binding: BaseTablayoutViewpagerBinding? = null
     val binding get() = _binding!!
+    private var tabMediator: TabLayoutMediator? = null
     override var tabController: IOnTabClickListener? = null
     lateinit var tabList: List<String>
     val fabBehavior by lazy { HideBottomViewOnScrollBehavior<FloatingActionButton>() }
@@ -79,18 +79,15 @@ abstract class BasePagerFragment : Fragment(), IOnTabClickContainer {
     }
 
     fun initView() {
-        binding.viewPager.offscreenPageLimit =
-            with(tabList.size) {
-                if (this < 1) ViewPager2.OFFSCREEN_PAGE_LIMIT_DEFAULT
-                else this
-            }
+        binding.viewPager.offscreenPageLimit = 1
         binding.viewPager.adapter = object : FragmentStateAdapter(this) {
             override fun createFragment(position: Int) = getFragment(position)
             override fun getItemCount() = tabList.size
         }
-        TabLayoutMediator(binding.tabLayout, binding.viewPager) { tab, position ->
+        tabMediator?.detach()
+        tabMediator = TabLayoutMediator(binding.tabLayout, binding.viewPager) { tab, position ->
             tab.text = tabList[position]
-        }.attach()
+        }.also { it.attach() }
         binding.tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab?) {
                 iOnTabSelected(tab)
@@ -160,6 +157,10 @@ abstract class BasePagerFragment : Fragment(), IOnTabClickContainer {
     }
 
     override fun onDestroyView() {
+        tabMediator?.detach()
+        tabMediator = null
+        binding.viewPager.adapter = null
+        tabController = null
         super.onDestroyView()
         _binding = null
     }

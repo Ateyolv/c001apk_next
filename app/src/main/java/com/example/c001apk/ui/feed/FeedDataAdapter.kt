@@ -9,9 +9,7 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import com.example.c001apk.BR
 import com.example.c001apk.adapter.ItemListener
 import com.example.c001apk.adapter.setGridView
-import com.bumptech.glide.Glide
 import com.example.c001apk.ui.publish.FeedPhotoMode
-import com.example.c001apk.util.LivePhotoInline
 import com.example.c001apk.constant.Constants
 import com.example.c001apk.databinding.ItemFeedArticleActionBinding
 import com.example.c001apk.databinding.ItemFeedArticleHeaderBinding
@@ -112,7 +110,6 @@ class FeedDataAdapter(
                 binding.largeCover.bind(data.id, data.picArr.orEmpty())
             } else {
                 binding.largeCover.clear()
-                clearGrid()
                 setGridView(binding.multiImage, data?.pic, data?.picArr, data?.feedType)
             }
             // 正文显式开启系统选择（长按选词、拖动手柄、原生复制菜单）。
@@ -124,10 +121,6 @@ class FeedDataAdapter(
         }
 
         private fun clearGrid() {
-            binding.multiImage.getImageViews().forEach {
-                LivePhotoInline.unbind(it)
-                Glide.with(it).clear(it)
-            }
             binding.multiImage.setUrlList(emptyList())
             binding.multiImage.visibility = View.GONE
         }

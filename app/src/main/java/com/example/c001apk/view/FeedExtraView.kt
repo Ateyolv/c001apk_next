@@ -37,63 +37,66 @@ class FeedExtraView @JvmOverloads constructor(
     /** 二手 / 商品清单要给外面的卡片让路（打开链接 / 打开闲鱼），自己无法处理跳转 */
     var onOpen: ((url: String, title: String) -> Unit)? = null
 
-    private val ratingHeader = TextView(context)
-    private val ratingItems = LinearLayout(context)
-    private val ratingBlock = LinearLayout(context)
+    private lateinit var ratingHeader: TextView
+    private lateinit var ratingItems: LinearLayout
+    private lateinit var ratingBlock: LinearLayout
 
-    private val ershouLogo = ShapeableImageView(context)
-    private val ershouTitle = TextView(context)
-    private val ershouPrice = TextView(context)
-    private val ershouMeta = TextView(context)
-    private val ershouSource = TextView(context)
-    private val ershouBlock = LinearLayout(context)
+    private lateinit var ershouLogo: ShapeableImageView
+    private lateinit var ershouTitle: TextView
+    private lateinit var ershouPrice: TextView
+    private lateinit var ershouMeta: TextView
+    private lateinit var ershouSource: TextView
+    private lateinit var ershouBlock: LinearLayout
 
-    private val goodsPic = ShapeableImageView(context)
-    private val goodsTitle = TextView(context)
-    private val goodsHint = TextView(context)
-    private val goodsBlock = LinearLayout(context)
-
-    private var ershouUrl = ""
-    private var goodsUrl = ""
+    private lateinit var goodsPic: ShapeableImageView
+    private lateinit var goodsTitle: TextView
+    private lateinit var goodsBlock: LinearLayout
 
     init {
         orientation = VERTICAL
         visibility = View.GONE
-        buildRating()
-        buildErshou()
-        buildGoods()
     }
 
     fun bind(data: HomeFeedResponse.Data?) = bind(data?.let { FeedExtra.from(it) })
 
     fun bind(extra: FeedExtra?) {
-        if (extra == null) {
-            visibility = View.GONE
-            return
-        }
-        visibility = View.VISIBLE
-        bindRating(extra.rating)
-        bindErshou(extra.ershou)
-        bindGoods(extra.goods)
+        visibility = if (extra == null) View.GONE else View.VISIBLE
+        bindRating(extra?.rating)
+        bindErshou(extra?.ershou)
+        bindGoods(extra?.goods)
     }
 
     private fun bindRating(rating: FeedExtra.Rating?) {
-        ratingBlock.isVisible = rating != null
-        if (rating == null) return
+        if (rating == null) {
+            if (::ratingBlock.isInitialized) ratingBlock.isVisible = false
+            return
+        }
+        if (!::ratingBlock.isInitialized) buildRating()
+        ratingBlock.isVisible = true
         val parts = ArrayList<String>()
         if (rating.star.isNotEmpty()) parts += "★ ${rating.star}"
         if (rating.score.isNotEmpty()) parts += "${rating.score} 分"
         ratingHeader.text = if (parts.isEmpty()) "点评" else parts.joinToString("  ")
-        ratingItems.removeAllViews()
-        for (item in rating.items) {
-            ratingItems.addView(chip("${item.name} ${item.score}"))
+        val count = rating.items.size
+        if (ratingItems.childCount > count) ratingItems.removeViews(count, ratingItems.childCount - count)
+        rating.items.forEachIndexed { index, item ->
+            val label = "${item.name} ${item.score}"
+            val existing = ratingItems.getChildAt(index) as? TextView
+            if (existing == null) ratingItems.addView(chip(label)) else existing.text = label
         }
     }
 
     private fun bindErshou(ershou: FeedExtra.Ershou?) {
-        ershouBlock.isVisible = ershou != null
-        if (ershou == null) return
-        ershouUrl = ershou.linkUrl
+        if (ershou == null) {
+            if (::ershouBlock.isInitialized && ershouBlock.isVisible) {
+                ershouBlock.isVisible = false
+                ershouBlock.setOnClickListener(null)
+                clearThumb(ershouLogo)
+            }
+            return
+        }
+        if (!::ershouBlock.isInitialized) buildErshou()
+        ershouBlock.isVisible = true
         ershouTitle.text = if (ershou.config.isEmpty()) {
             ershou.title
         } else {
@@ -105,27 +108,42 @@ class FeedExtraView @JvmOverloads constructor(
             .joinToString(" · ")
         ershouSource.text = ershou.linkSource
         ershouSource.isVisible = ershou.linkSource.isNotEmpty()
-        if (ershou.logo.isEmpty()) ershouLogo.setImageDrawable(null)
+        if (ershou.logo.isEmpty()) clearThumb(ershouLogo)
         else ImageUtil.showIMG(ershouLogo, ershou.logo)
         ershouBlock.setOnClickListener {
-            if (ershouUrl.isNotEmpty()) onOpen?.invoke(ershouUrl, ershou.title)
+            if (ershou.linkUrl.isNotEmpty()) onOpen?.invoke(ershou.linkUrl, ershou.title)
         }
     }
 
     private fun bindGoods(goods: FeedExtra.Goods?) {
-        goodsBlock.isVisible = goods != null
-        if (goods == null) return
-        goodsUrl = goods.url
+        if (goods == null) {
+            if (::goodsBlock.isInitialized && goodsBlock.isVisible) {
+                goodsBlock.isVisible = false
+                goodsBlock.setOnClickListener(null)
+                clearThumb(goodsPic)
+            }
+            return
+        }
+        if (!::goodsBlock.isInitialized) buildGoods()
+        goodsBlock.isVisible = true
         goodsTitle.text = goods.title
-        if (goods.pic.isEmpty()) goodsPic.setImageDrawable(null)
+        if (goods.pic.isEmpty()) clearThumb(goodsPic)
         else ImageUtil.showIMG(goodsPic, goods.pic)
         goodsBlock.setOnClickListener {
-            if (goodsUrl.isNotEmpty()) onOpen?.invoke(goodsUrl, goods.title)
+            if (goods.url.isNotEmpty()) onOpen?.invoke(goods.url, goods.title)
         }
+    }
+
+    private fun clearThumb(view: ImageView) {
+        com.bumptech.glide.Glide.with(view).clear(view)
+        view.setImageDrawable(null)
     }
 
     /** 评分：`★ 5  10 分` 一行 + 各维度分值小标签 */
     private fun buildRating() {
+        ratingHeader = TextView(context)
+        ratingItems = LinearLayout(context)
+        ratingBlock = LinearLayout(context)
         ratingBlock.orientation = VERTICAL
         ratingBlock.background = roundedBackground(12, surfaceColor())
         ratingBlock.setPadding(10.dp, 8.dp, 10.dp, 8.dp)
@@ -146,10 +164,16 @@ class FeedExtraView @JvmOverloads constructor(
                 topMargin = 6.dp
             }
         )
-        addBlock(ratingBlock)
+        addBlock(ratingBlock, 0, 10.dp)
     }
 
     private fun buildErshou() {
+        ershouLogo = ShapeableImageView(context)
+        ershouTitle = TextView(context)
+        ershouPrice = TextView(context)
+        ershouMeta = TextView(context)
+        ershouSource = TextView(context)
+        ershouBlock = LinearLayout(context)
         ershouBlock.orientation = HORIZONTAL
         ershouBlock.background = roundedBackground(12, surfaceColor())
         ershouBlock.setPadding(10.dp, 10.dp, 10.dp, 10.dp)
@@ -207,11 +231,15 @@ class FeedExtraView @JvmOverloads constructor(
                 gravity = Gravity.CENTER_VERTICAL
             }
         )
-        addBlock(ershouBlock)
+        addBlock(ershouBlock, if (::ratingBlock.isInitialized) 1 else 0, 6.dp)
     }
 
     /** 商品清单单卡：缩略图 + 标题 + 「查看清单」 */
     private fun buildGoods() {
+        goodsPic = ShapeableImageView(context)
+        goodsTitle = TextView(context)
+        val goodsHint = TextView(context)
+        goodsBlock = LinearLayout(context)
         goodsBlock.orientation = HORIZONTAL
         goodsBlock.background = roundedBackground(12, surfaceColor())
         goodsBlock.setPadding(10.dp, 10.dp, 10.dp, 10.dp)
@@ -242,18 +270,15 @@ class FeedExtraView @JvmOverloads constructor(
             setTextColor(MaterialColors.getColor(this, HINT_COLOR_ATTR, 0))
         }
         goodsBlock.addView(goodsHint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addBlock(goodsBlock)
+        addBlock(goodsBlock, childCount, 6.dp)
     }
 
-    /**
-     * 间距全部走「块自己的上边距」，根布局不留下边距 —— 整块隐藏时高度必须正好为 0，
-     * 否则下面热评的位置会跟着动（这个槽是 GONE 态最常见的那一个）。
-     */
-    private fun addBlock(block: View) {
+    // 复用时可能先遇到商品再遇到评分，插入顺序和边距不能取决于历史绑定顺序。
+    private fun addBlock(block: View, index: Int, margin: Int) {
         addView(
-            block,
+            block, index,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = if (childCount == 0) 10.dp else 6.dp
+                topMargin = margin
             }
         )
     }

@@ -125,7 +125,10 @@ class FeedReplyAdapter(
                 else if (reply.replyRows?.isEmpty() == true && reply.replyRowsMore == 0) false
                 else true
 
-            linearLayout.removeAllViews()
+            val rowCount = reply.replyRows?.size ?: 0
+            if (linearLayout.childCount > rowCount) {
+                linearLayout.removeViews(rowCount, linearLayout.childCount - rowCount)
+            }
             reply.replyRows?.let { replyRows ->
                 if (holder.itemView.layoutParams is StaggeredGridLayoutManager.LayoutParams) {
                     replyLayout.setCardBackgroundColor(
@@ -138,9 +141,9 @@ class FeedReplyAdapter(
                 }
                 val context = holder.itemView.context
                 replyRows.forEachIndexed { index, replyData ->
-                    val view = LayoutInflater.from(context).inflate(
+                    val view = linearLayout.getChildAt(index) ?: LayoutInflater.from(context).inflate(
                         R.layout.item_feed_content_reply_to_reply_item, linearLayout, false
-                    )
+                    ).also { linearLayout.addView(it) }
                     view.findViewById<TextView>(R.id.reply).apply {
                         com.example.c001apk.view.SelectableLinkMovementMethod.applyTo(this)
                         highlightColor = ColorUtils.setAlphaComponent(
@@ -171,7 +174,6 @@ class FeedReplyAdapter(
                             holder.bindingAdapterPosition, index
                         )
                     }
-                    linearLayout.addView(view)
                 }
             }
 

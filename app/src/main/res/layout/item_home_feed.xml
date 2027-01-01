@@ -122,8 +122,9 @@
                 android:visibility="@{data.deviceTitle == null || data.deviceTitle.isEmpty ? View.INVISIBLE : View.VISIBLE}"
                 app:customText="@{data.deviceTitle}"
                 app:icon="@{@drawable/ic_device}"
-                app:layout_constraintEnd_toStartOf="@id/privateBadge"
+                app:layout_constraintEnd_toEndOf="@id/topBadge"
                 app:layout_constraintStart_toEndOf="@id/from"
+                app:layout_goneMarginStart="10dp"
                 app:layout_constraintTop_toBottomOf="@id/uname" />
 
             <!-- 个人主页置顶标记：只有「自己主页的 feedList」会下发 isStickTop -->
@@ -323,7 +324,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:lineSpacingMultiplier="1.2"
-                    android:text='@{"&lt;a class=\"feed-link-uname\" href=\"/u/" + data.forwardSourceFeed.uid + "\">@" + data.forwardSourceFeed.username + "&lt;/a>: " + data.forwardSourceFeed.message}'
+                    android:text='@{data.forwardSourceFeed.message == null || data.forwardSourceFeed.message.isEmpty ? `` : "&lt;a class=\"feed-link-uname\" href=\"/u/" + data.forwardSourceFeed.uid + "\">@" + data.forwardSourceFeed.username + "&lt;/a>: " + data.forwardSourceFeed.message}'
                     android:textSize="15sp"
                     android:visibility="@{data.forwardSourceFeed.message == null || data.forwardSourceFeed.message.isEmpty ? View.GONE : View.VISIBLE}" />
 

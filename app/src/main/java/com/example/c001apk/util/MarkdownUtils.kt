@@ -31,7 +31,6 @@ object MarkdownUtils {
     private val inlineCodePattern = Pattern.compile("`[^`\\n]+`")
     private val strikePattern = Pattern.compile("~~[^~\\n]+~~")
     private val linkPattern = Pattern.compile("\\[[^\\]\\n]*\\]\\(\\s*[^\\s)]+\\s*\\)")
-    private val imagePattern = Pattern.compile("!\\[[^\\]\\n]*\\]\\(\\s*[^\\s)]+\\s*\\)")
     private val boldPattern = Pattern.compile("(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__)")
 
     // 服务端已把 md 链接的 URL 换成 <a> 标签: [文字](<a href="...">查看链接</a>)
@@ -46,30 +45,29 @@ object MarkdownUtils {
 
     fun isMarkdown(text: String?): Boolean {
         if (text.isNullOrBlank() || text.length < 4) return false
-        val t = topicPattern.matcher(text).replaceAll("")
-        if (fencePattern.matcher(t).find() ||
-            headingPattern.matcher(t).find() ||
-            inlineCodePattern.matcher(t).find() ||
-            strikePattern.matcher(t).find() ||
-            linkPattern.matcher(t).find() ||
-            imagePattern.matcher(t).find() ||
-            serverLinkPattern.matcher(t).find() ||
-            boldPattern.matcher(t).find()
-        ) return true
+        // 昵称和普通回复也走这里。先检查语法必需的字面量，避免逐条创建 Matcher。
+        val t = if ("#[" in text) topicPattern.matcher(text).replaceAll("") else text
+        if ('`' in t && (fencePattern.matcher(t).find() || inlineCodePattern.matcher(t).find())) return true
+        if ('#' in t && headingPattern.matcher(t).find()) return true
+        if ("~~" in t && strikePattern.matcher(t).find()) return true
+        // find() 从 '[' 开始匹配，已覆盖前面带 '!' 的图片。
+        if (']' in t && '(' in t && (linkPattern.matcher(t).find() || serverLinkPattern.matcher(t).find())) return true
+        if (("**" in t || "__" in t) && boldPattern.matcher(t).find()) return true
+
+        // 各弱特征都锚定行首，单行不可能同时满足两类。保留正则的 Unicode 换行语义。
+        if (t.none { it in '\n'..'\r' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return false
         var score = 0
-        if (count(bulletPattern, t) >= 2) score++
+        if (hasTwoMatches(bulletPattern, t)) score++
         if (orderedPattern.matcher(t).find()) score++
         if (quotePattern.matcher(t).find()) score++
         if (hrPattern.matcher(t).find()) score++
-        if (count(tableRowPattern, t) >= 2) score++
-        return score >= 2
+        if (score >= 2) return true
+        return score == 1 && hasTwoMatches(tableRowPattern, t)
     }
 
-    private fun count(p: Pattern, text: String): Int {
-        val m = p.matcher(text)
-        var c = 0
-        while (m.find()) c++
-        return c
+    private fun hasTwoMatches(pattern: Pattern, text: String): Boolean {
+        val matcher = pattern.matcher(text)
+        return matcher.find() && matcher.find()
     }
 
     // ---------------- HTML 预处理 ----------------
