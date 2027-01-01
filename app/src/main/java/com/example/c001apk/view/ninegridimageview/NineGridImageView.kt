@@ -67,7 +67,10 @@ class NineGridImageView @JvmOverloads constructor(
 
     private val isFeedDetail by lazy(LazyThreadSafetyMode.NONE) {
         var host: Context = context
-        while (host is ContextWrapper && host !is Activity) host = host.baseContext
+        while (host !is Activity) {
+            val wrapper = host as? ContextWrapper ?: break
+            host = wrapper.baseContext
+        }
         host is FeedActivity
     }
     private val tileShape by lazy(LazyThreadSafetyMode.NONE) {
