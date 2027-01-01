@@ -36,11 +36,13 @@ jobs:
               print(f'- {k}: {sum(int(s.get(k, 0)) for s in suites)}')
           for s in suites:
               for line in (s.findtext('system-out') or '').splitlines():
-                  if line.startswith('Feed slot views:'):
+                  if line.startswith(('Feed slot views:', 'List cost:')):
                       print('- ' + line)
           PY
       - name: Assemble minified release
-        run: ./gradlew :app:assembleRelease -Pchannel=perf --stacktrace
+        run: >-
+          ./gradlew :app:assembleRelease -Pchannel=perf
+          -PoverrideVersionCode=10017 -PoverrideVersionName=V1.0.16-r2 --stacktrace
       - name: Sign and verify APK
         env:
           PERF_KEYSTORE: ${{ secrets.PERF_KEYSTORE }}
@@ -89,3 +91,25 @@ jobs:
           git restore --source="$GITHUB_SHA" -- "$test_path"
           bash gradlew :app:testDebugUnitTest --tests '*FeedSlotCostTest' --stacktrace
           grep 'Feed slot views:' app/build/test-results/testDebugUnitTest/TEST-*FeedSlotCostTest.xml | tee -a "$GITHUB_STEP_SUMMARY"
+
+  previous-performance:
+    name: List binding costs on previous performance build (dc6bf90)
+    if: github.event.before == 'dc6bf9025e2b8330f30ad4686d4699cdaed09edf' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Measure the same list fixtures before this round of changes
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test_path=app/src/test/java/com/example/c001apk/ui/feed/ListBindingCostTest.kt
+          git switch --detach dc6bf9025e2b8330f30ad4686d4699cdaed09edf
+          git restore --source="$GITHUB_SHA" -- "$test_path"
+          bash gradlew :app:testDebugUnitTest -Pchannel=perf --tests '*ListBindingCostTest' --stacktrace
+          grep 'List cost:' app/build/test-results/testDebugUnitTest/TEST-*ListBindingCostTest.xml | tee -a "$GITHUB_STEP_SUMMARY"

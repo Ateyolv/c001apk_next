@@ -653,8 +653,8 @@ class FeedViewModel @AssistedInject constructor(
                                         if (index == position) {
                                             reply.copy(
                                                 lastupdate = System.currentTimeMillis(),
-                                                replyRows = reply.replyRows.also {
-                                                    it?.removeAt(rPosition)
+                                                replyRows = reply.replyRows?.toMutableList()?.apply {
+                                                    removeAt(rPosition)
                                                 }
                                             )
                                         } else reply
@@ -959,14 +959,8 @@ class FeedViewModel @AssistedInject constructor(
                     if (index == position) {
                         reply.copy(
                             lastupdate = System.currentTimeMillis(),
-                            replyRows = (reply.replyRows ?: ArrayList()).also {
-                                it.add(
-                                    reply.replyRows?.size ?: 0,
-                                    data.also { reply ->
-                                        reply.message =
-                                            generateMess(reply, feedUid, cuid)
-                                    }
-                                )
+                            replyRows = reply.replyRows.orEmpty().toMutableList().apply {
+                                add(data.copy(message = generateMess(data, feedUid, cuid)))
                             }
                         )
                     } else reply

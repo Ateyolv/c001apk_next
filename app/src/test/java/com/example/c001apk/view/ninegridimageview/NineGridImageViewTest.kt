@@ -8,6 +8,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.example.c001apk.MyApplication
 import com.example.c001apk.R
+import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.dp
 import com.example.c001apk.view.BadgedImageView
 import org.junit.Assert.*
@@ -66,6 +67,70 @@ class NineGridImageViewTest {
         grid.layoutAt(600)
         assertEquals(0, grid.childCount)
         assertEquals(0, grid.measuredHeight)
+    }
+
+    @Test fun multipleRebindsBeforeLayoutOnlySubmitChangedCells() {
+        val grid = grid()
+        val manager = Glide.with(grid)
+        manager.pauseRequests()
+        try {
+            val urls = MutableList(9) { "file:///photo$it.jpg" }
+            grid.setUrlList(urls)
+            grid.layoutAt(600)
+            val stable = grid.getImageViewAt(0)!!
+            val firstEdit = DrawableImageViewTarget(grid.getImageViewAt(1)!!)
+            val secondEdit = DrawableImageViewTarget(grid.getImageViewAt(8)!!)
+            assertNotNull(firstEdit.request)
+            assertNotNull(secondEdit.request)
+            // A resubmitted equivalent Glide request can retain its identity. Install a
+            // distinct, paused request so even an attempted resubmit would replace it.
+            val sentinel = manager.load(android.R.drawable.ic_delete).into(stable).request
+            assertNotNull(sentinel)
+
+            urls[1] = "file:///replacement.gif"
+            grid.setUrlList(urls)
+            assertNull(firstEdit.request)
+            urls[8] = "file:///another.jpg"
+            grid.setUrlList(urls)
+            assertNull(secondEdit.request)
+            grid.layoutAt(600)
+
+            assertSame(sentinel, DrawableImageViewTarget(stable).request)
+            assertNotNull(firstEdit.request)
+            assertNotNull(secondEdit.request)
+            assertEquals("GIF", (grid.getChildAt(1) as BadgedImageView).badgeText)
+        } finally {
+            grid.setUrlList(emptyList())
+            manager.resumeRequests()
+        }
+    }
+
+    @Test @Config(qualifiers = "night")
+    fun changingDimmingReloadsEveryCellWithTheSameUrlsAndBounds() {
+        val grid = grid()
+        val manager = Glide.with(grid)
+        val previousFilter = PrefManager.isColorFilter
+        manager.pauseRequests()
+        try {
+            PrefManager.isColorFilter = false
+            val urls = listOf("file:///one.jpg", "file:///two.jpg")
+            grid.setUrlList(urls)
+            grid.layoutAt(600)
+            val targets = grid.getImageViews().map { DrawableImageViewTarget(it) }
+            val previous = targets.map { requireNotNull(it.request) }
+
+            PrefManager.isColorFilter = true
+            grid.setUrlList(urls)
+            grid.layoutAt(600)
+            targets.forEachIndexed { i, target ->
+                assertNotNull(target.request)
+                assertNotSame(previous[i], target.request)
+            }
+        } finally {
+            grid.setUrlList(emptyList())
+            manager.resumeRequests()
+            PrefManager.isColorFilter = previousFilter
+        }
     }
 
     @Test fun requestsUseCurrentCellBoundsAndAreReleasedWhenCellsDisappear() {

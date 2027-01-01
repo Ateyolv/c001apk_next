@@ -1129,8 +1129,8 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
                                 if (index == position) {
                                     reply.copy(
                                         lastupdate = System.currentTimeMillis(),
-                                        replyRows = reply.replyRows.also {
-                                            it?.removeAt(rPosition)
+                                        replyRows = reply.replyRows?.toMutableList()?.apply {
+                                            removeAt(rPosition)
                                         }
                                     )
                                 } else reply

@@ -16,6 +16,8 @@ import com.example.c001apk.adapter.PopClickListener
 import com.example.c001apk.databinding.ItemReplyToReplyItemBinding
 import com.example.c001apk.logic.model.Like
 import com.example.c001apk.logic.model.TotalReplyResponse
+import com.example.c001apk.ui.feed.sameLikes
+import com.example.c001apk.ui.feed.sameReplyBody
 import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.dp
 
@@ -88,9 +90,15 @@ class Reply2ReplyTotalAdapter(
         }
     }
 
-    override fun getItemViewType(position: Int) = position
+    // 只有首条原评论的样式不同；按位置分型会让回收池为每一层单独留一组 View。
+    private companion object {
+        const val ORIGINAL = 0
+        const val REPLY = 1
+    }
 
-    override fun onCreateViewHolder(parent: ViewGroup, position: Int): ReplyViewHolder {
+    override fun getItemViewType(position: Int) = if (position == 0) ORIGINAL else REPLY
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ReplyViewHolder {
         val binding = ItemReplyToReplyItemBinding.inflate(
             LayoutInflater.from(parent.context),
             parent,
@@ -98,7 +106,7 @@ class Reply2ReplyTotalAdapter(
         )
         binding.root.apply {
             if (layoutParams is StaggeredGridLayoutManager.LayoutParams) {
-                if (position == 0) {
+                if (viewType == ORIGINAL) {
                     setBackgroundColor(Color.TRANSPARENT)
                 } else {
                     background = parent.context.getDrawable(R.drawable.text_card_bg)
@@ -106,7 +114,7 @@ class Reply2ReplyTotalAdapter(
                     setPadding(10.dp)
                 }
             } else {
-                if (position == 0) {
+                if (viewType == ORIGINAL) {
                     setBackgroundColor(Color.TRANSPARENT)
                 } else {
                     setBackgroundColor(parent.context.getColor(R.color.home_card_background_color))
@@ -127,43 +135,22 @@ class Reply2ReplyTotalAdapter(
         position: Int,
         payloads: MutableList<Any>
     ) {
-        if (payloads.isEmpty()) {
-            onBindViewHolder(holder, position)
-        } else {
-            if (payloads[0] == true) {
-                holder.binding.likeData = Like(
-                    currentList[position].likenum,
-                    currentList[position].userAction?.like ?: 0
-                )
-                holder.binding.executePendingBindings()
-            }
-        }
+        if (payloads.isEmpty() || payloads.any { it != true }) return onBindViewHolder(holder, position)
+        val reply = getItem(position)
+        holder.binding.likeData = Like(reply.likenum, reply.userAction?.like ?: 0)
+        holder.binding.executePendingBindings()
     }
-
 }
 
-
 class Reply2ReplyDiffCallback : DiffUtil.ItemCallback<TotalReplyResponse.Data>() {
-    override fun areItemsTheSame(
-        oldItem: TotalReplyResponse.Data,
-        newItem: TotalReplyResponse.Data
-    ): Boolean {
-        return oldItem.id == newItem.id
-    }
+    override fun areItemsTheSame(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data) =
+        oldItem.id == newItem.id
 
-    override fun areContentsTheSame(
-        oldItem: TotalReplyResponse.Data,
-        newItem: TotalReplyResponse.Data
-    ): Boolean {
-        return oldItem.likenum == newItem.likenum
-    }
+    override fun areContentsTheSame(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data) =
+        oldItem === newItem || oldItem.sameLikes(newItem) && oldItem.sameReplyBody(newItem)
 
-    override fun getChangePayload(
-        oldItem: TotalReplyResponse.Data,
-        newItem: TotalReplyResponse.Data
-    ): Any? {
-        return if (oldItem.likenum != newItem.likenum) true else null
-    }
+    override fun getChangePayload(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data): Any? =
+        if (!oldItem.sameLikes(newItem) && oldItem.sameReplyBody(newItem)) true else null
 }
 
 interface ReplyRefreshListener {

@@ -32,6 +32,7 @@ import com.google.android.material.color.MaterialColors
 fun setExtraPic(imageView: ImageView, extraPic: String?) {
     if (extraPic.isNullOrEmpty())
         imageView.apply {
+            Glide.with(this).clear(this)
             setBackgroundColor(
                 MaterialColors.getColor(
                     imageView.context,
@@ -238,50 +239,42 @@ fun setGridView(
     imageView.setUrlList(urls)
 }
 
-@BindingAdapter("setLike")
-fun setLike(textView: TextView, isLike: Int?) {
-    isLike?.let {
-        val color = if (it == 1)
-            MaterialColors.getColor(
-                textView.context,
-                androidx.appcompat.R.attr.colorPrimary,
-                0
-            )
-        else textView.context.getColor(android.R.color.darker_gray)
-        val size = textView.textSize.toInt()
-        val drawableLike = textView.context.getDrawable(R.drawable.ic_like).also { drawable ->
-            drawable?.setBounds(0, 0, size, size)
-            drawable?.setTint(color)
+// 每个 TextView 独占自己的 drawable。复用时通常只变数字，不必反复装载矢量图、
+// 重设 compound drawables 并请求布局；同一个 View 变更字号或图标时仍要更新尺寸。
+private class ActionIcon(val resource: Int, val drawable: Drawable, var color: Int)
+
+private fun TextView.bindActionIcon(resource: Int, active: Boolean) {
+    val color = if (active) MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0)
+        else context.getColor(android.R.color.darker_gray)
+    val size = textSize.toInt()
+    val old = getTag(R.id.action_icon_binding) as? ActionIcon
+    if (old == null || old.resource != resource) {
+        val icon = context.getDrawable(resource)?.mutate() ?: return
+        icon.setBounds(0, 0, size, size)
+        icon.setTint(color)
+        setCompoundDrawables(icon, null, null, null)
+        setTag(R.id.action_icon_binding, ActionIcon(resource, icon, color))
+    } else {
+        if (old.color != color) {
+            old.drawable.setTint(color)
+            old.color = color
         }
-        textView.setCompoundDrawables(drawableLike, null, null, null)
-        textView.setTextColor(color)
+        if (old.drawable.bounds.width() != size) {
+            old.drawable.setBounds(0, 0, size, size)
+            setCompoundDrawables(old.drawable, null, null, null)
+        }
     }
+    if (currentTextColor != color) setTextColor(color)
 }
 
-/**
- * 收藏状态：已收藏把星标连同数字一起染成主题色，未收藏保持灰
- * （`ic_feed_favorite` 向量自带的 darker_gray tint 会被这里的 setTint 覆盖掉）。
- *
- * 图标由本适配器自己挂——不能再同时写 `app:icon`，两个适配器都会调 setCompoundDrawables，
- * 执行顺序不定，谁后跑谁说了算。
- */
+@BindingAdapter("setLike")
+fun setLike(textView: TextView, isLike: Int?) {
+    if (isLike != null) textView.bindActionIcon(R.drawable.ic_like, isLike == 1)
+}
+
 @BindingAdapter("setFavorite")
 fun setFavorite(textView: TextView, isFavorite: Boolean?) {
-    val color = if (isFavorite == true)
-        MaterialColors.getColor(
-            textView.context,
-            androidx.appcompat.R.attr.colorPrimary,
-            0
-        )
-    else textView.context.getColor(android.R.color.darker_gray)
-    val size = textView.textSize.toInt()
-    val drawableFavorite = textView.context.getDrawable(R.drawable.ic_feed_favorite)
-        .also { drawable ->
-            drawable?.setBounds(0, 0, size, size)
-            drawable?.setTint(color)
-        }
-    textView.setCompoundDrawables(drawableFavorite, null, null, null)
-    textView.setTextColor(color)
+    textView.bindActionIcon(R.drawable.ic_feed_favorite, isFavorite == true)
 }
 
 @BindingAdapter(
@@ -346,19 +339,13 @@ fun setHotReply(hotReply: TextView, replyRow: HomeFeedResponse.ReplyRows?) {
 
 @BindingAdapter("setImage")
 fun setImage(imageView: ImageView, imageUrl: String?) {
-    if (imageUrl.isNullOrEmpty())
-        imageView.isVisible = false
-    else {
-        imageView.isVisible = true
-        ImageUtil.showIMG(imageView, imageUrl)
-    }
+    imageView.isVisible = !imageUrl.isNullOrEmpty()
+    ImageUtil.showIMG(imageView, imageUrl)
 }
 
 @BindingAdapter(value = ["setCover", "coverOverlayColor"], requireAll = false)
 fun setCover(imageView: ImageView, imageUrl: String?, coverOverlayColor: Int?) {
-    imageUrl?.let {
-        ImageUtil.showIMG(imageView, it, isCover = true, coverOverlayColor = coverOverlayColor)
-    }
+    ImageUtil.showIMG(imageView, imageUrl, isCover = true, coverOverlayColor = coverOverlayColor)
 }
 
 /**
@@ -368,10 +355,8 @@ fun setCover(imageView: ImageView, imageUrl: String?, coverOverlayColor: Int?) {
  */
 @BindingAdapter("avatarImage")
 fun avatarImage(imageView: ImageView, imageUrl: String?) {
-    if (imageUrl.isNullOrEmpty())
-        imageView.setImageDrawable(null)
-    else
-        ImageUtil.showIMG(imageView, imageUrl)
+    ImageUtil.showIMG(imageView, imageUrl)
+    if (imageUrl.isNullOrEmpty()) imageView.setImageDrawable(null)
 }
 /**
  * 实况图片角标（2026-11-13）

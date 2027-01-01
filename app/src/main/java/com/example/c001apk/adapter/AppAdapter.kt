@@ -11,6 +11,7 @@ import androidx.core.view.isVisible
 import androidx.databinding.ViewDataBinding
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.example.c001apk.BR
@@ -56,6 +57,43 @@ import com.google.android.material.color.MaterialColors
 
 private const val TYPE_SEARCH_SORT = 28
 private const val TYPE_SEARCH_RESULT_CARD = 29
+
+/**
+ * 一张横滑/网格卡片持有一套子列表。换父卡片时同步交接数据，避免异步 diff
+ * 完成前仍显示上一张卡片的图和点击目标；同一批数据重复绑定则保留滚动位置。
+ */
+private class CardRows(
+    private val list: RecyclerView,
+    private val adapter: ListAdapter<HomeFeedResponse.Entities, *>,
+    private val manager: LinearLayoutManager = LinearLayoutManager(list.context, RecyclerView.HORIZONTAL, false),
+    spacing: Int = 10.dp
+) {
+    private val decoration = if (manager.orientation == RecyclerView.HORIZONTAL) {
+        LinearItemDecoration1(spacing)
+    } else null
+
+    init {
+        list.itemAnimator = null
+        list.layoutManager = manager
+        list.adapter = adapter
+        decoration?.let { list.addItemDecoration(it) }
+    }
+
+    fun bind(items: List<HomeFeedResponse.Entities>?) {
+        if (adapter.currentList == items.orEmpty()) return
+        list.stopScroll()
+        // ListAdapter 对清空和首次提交都同步处理，不需要为不同卡片计算差分。
+        adapter.submitList(null)
+        if (!items.isNullOrEmpty()) {
+            adapter.submitList(items.toList())
+            manager.scrollToPositionWithOffset(0, 0)
+        }
+    }
+
+    fun removeDecoration() {
+        decoration?.let { list.removeItemDecoration(it) }
+    }
+}
 
 class AppAdapter(
     rawListener: ItemListener
@@ -264,70 +302,39 @@ class AppAdapter(
 
     class ImageTextScrollCardViewHolder(
         val binding: ItemHomeImageTextScrollCardBinding,
-        val listener: ItemListener
-    ) :
-        BaseViewHolder<ViewDataBinding>(binding) {
-        override fun bind(data: HomeFeedResponse.Data) {
-            if (!data.entities.isNullOrEmpty()) {
-                binding.title.text = data.title
-                binding.title.setPadding(10.dp, 10.dp, 10.dp, 0)
-                binding.recyclerView.apply {
-                    adapter = ImageTextScrollCardAdapter(listener).also {
-                        it.submitList(data.entities)
-                    }
-                    layoutManager = LinearLayoutManager(itemView.context).also {
-                        it.orientation = LinearLayoutManager.HORIZONTAL
-                    }
-                    if (itemDecorationCount == 0)
-                        addItemDecoration(LinearItemDecoration1(10.dp))
-                }
+        listener: ItemListener
+    ) : BaseViewHolder<ViewDataBinding>(binding) {
+        private val rows = CardRows(binding.recyclerView, ImageTextScrollCardAdapter(listener))
 
-                // ★ 2026-10-31 优质图文：**每张小卡各一条**红带（用户最终要求）
-                //   实现位置在 `ImageTextScrollCardAdapter.bind()` ✓
-                //   宽度 0dp + start/end 约束 ⇒ 正好等于**那张卡**的宽 ✓
-                //   ⚠️ 不要做成「整组通栏」✗ 那会比小卡宽 ⇒ 越界 ✗（踩过）
-            }
+        init {
+            binding.title.setPadding(10.dp, 10.dp, 10.dp, 0)
         }
 
+        override fun bind(data: HomeFeedResponse.Data) {
+            binding.title.text = data.title
+            binding.title.isVisible = !data.entities.isNullOrEmpty()
+            rows.bind(data.entities)
+        }
     }
 
     class IconMiniScrollCardViewHolder(
         val binding: ItemHomeIconMiniScrollCardBinding,
-        val listener: ItemListener
-    ) :
-        BaseViewHolder<ViewDataBinding>(binding) {
-        override fun bind(data: HomeFeedResponse.Data) {
-            if (!data.entities.isNullOrEmpty()) {
-                binding.recyclerView.apply {
-                    adapter = IconMiniScrollCardAdapter(listener).also {
-                        it.submitList(data.entities)
-                    }
-                    layoutManager = LinearLayoutManager(itemView.context).also {
-                        it.orientation = LinearLayoutManager.HORIZONTAL
-                    }
-                    if (itemDecorationCount == 0)
-                        addItemDecoration(LinearItemDecoration1(10.dp))
-                }
-            }
-        }
+        listener: ItemListener
+    ) : BaseViewHolder<ViewDataBinding>(binding) {
+        private val rows = CardRows(binding.recyclerView, IconMiniScrollCardAdapter(listener))
+        override fun bind(data: HomeFeedResponse.Data) = rows.bind(data.entities)
     }
 
-    // 游戏频道（/v6/page/dataList?url=V15_YOUXI）顶部四个入口：资讯 / 喜加一 / SteamDB / 硬件
+    // 游戏频道顶部四个入口。
     class GameTabCardViewHolder(
         val binding: ItemHomeGameTabCardBinding,
-        val listener: ItemListener
-    ) :
-        BaseViewHolder<ViewDataBinding>(binding) {
-        override fun bind(data: HomeFeedResponse.Data) {
-            data.entities?.let { entities ->
-                binding.recyclerView.apply {
-                    adapter = GameCardAdapter(listener, GameCardAdapter.Mode.TAB).also {
-                        it.submitList(entities)
-                    }
-                    layoutManager = GridLayoutManager(itemView.context, 4)
-                }
-            }
-        }
+        listener: ItemListener
+    ) : BaseViewHolder<ViewDataBinding>(binding) {
+        private val rows = CardRows(
+            binding.recyclerView, GameCardAdapter(listener, GameCardAdapter.Mode.TAB),
+            GridLayoutManager(itemView.context, 4)
+        )
+        override fun bind(data: HomeFeedResponse.Data) = rows.bind(data.entities)
     }
 
     // 游戏频道里「标题 + 一组条目」的卡片。这些排版在接口里各是一个 entityTemplate
@@ -355,10 +362,17 @@ class AppAdapter(
     ) :
         BaseViewHolder<ViewDataBinding>(binding) {
         private var mode: GameCardAdapter.Mode? = null
+        private var rows: CardRows? = null
 
         override fun bind(data: HomeFeedResponse.Data) {
             val entities = data.entities
-            if (entities.isNullOrEmpty()) return
+            if (entities.isNullOrEmpty()) {
+                rows?.bind(null)
+                binding.title.isVisible = false
+                binding.subTitle.isVisible = false
+                binding.subTitle.setOnClickListener(null)
+                return
+            }
 
             val newMode = bindMode(data.entityTemplate)
 
@@ -376,28 +390,17 @@ class AppAdapter(
                 if (!data.url.isNullOrEmpty()) listener.onOpenLink(it, data.url, data.title)
             }
 
-            binding.recyclerView.apply {
-                // 同一个 ViewHolder 会轮流承接不同模板的卡片，排版模式变了就得整套换掉
-                layoutManager = when {
-                    newMode == GameCardAdapter.Mode.GRID ->
-                        GridLayoutManager(itemView.context, 4)
-
-                    newMode.isHorizontal ->
-                        LinearLayoutManager(itemView.context).also {
-                            it.orientation = LinearLayoutManager.HORIZONTAL
-                        }
-
+            if (mode != newMode) {
+                rows?.removeDecoration()
+                val manager = when {
+                    newMode == GameCardAdapter.Mode.GRID -> GridLayoutManager(itemView.context, 4)
+                    newMode.isHorizontal -> LinearLayoutManager(itemView.context, RecyclerView.HORIZONTAL, false)
                     else -> LinearLayoutManager(itemView.context)
                 }
-                if (mode == newMode) {
-                    (adapter as GameCardAdapter).submitList(entities)
-                } else {
-                    if (newMode.isHorizontal && itemDecorationCount == 0)
-                        addItemDecoration(LinearItemDecoration1(10.dp))
-                    adapter = GameCardAdapter(listener, newMode).also { it.submitList(entities) }
-                    mode = newMode
-                }
+                rows = CardRows(binding.recyclerView, GameCardAdapter(listener, newMode), manager)
+                mode = newMode
             }
+            rows?.bind(entities)
         }
 
         private fun bindMode(template: String?): GameCardAdapter.Mode = when (template) {
@@ -420,23 +423,10 @@ class AppAdapter(
 
     class ImageSquareScrollCardViewHolder(
         val binding: ItemHomeImageSquareScrollCardBinding,
-        val listener: ItemListener
-    ) :
-        BaseViewHolder<ViewDataBinding>(binding) {
-        override fun bind(data: HomeFeedResponse.Data) {
-            data.entities?.let { entities ->
-                binding.recyclerView.apply {
-                    adapter = ImageSquareScrollCardAdapter(listener).also {
-                        it.submitList(entities)
-                    }
-                    layoutManager = LinearLayoutManager(itemView.context).also {
-                        it.orientation = LinearLayoutManager.HORIZONTAL
-                    }
-                    if (itemDecorationCount == 0)
-                        addItemDecoration(LinearItemDecoration1(10.dp))
-                }
-            }
-        }
+        listener: ItemListener
+    ) : BaseViewHolder<ViewDataBinding>(binding) {
+        private val rows = CardRows(binding.recyclerView, ImageSquareScrollCardAdapter(listener))
+        override fun bind(data: HomeFeedResponse.Data) = rows.bind(data.entities)
     }
 
     class UserViewHolder(val binding: ItemSearchUserBinding, val listener: ItemListener) :
@@ -754,25 +744,19 @@ class AppAdapter(
     class ProductListCardViewHolder(
         val binding: ItemProductListCardBinding,
         val listener: ItemListener
-    ) :
-        BaseViewHolder<ViewDataBinding>(binding) {
+    ) : BaseViewHolder<ViewDataBinding>(binding) {
+        private val rows = CardRows(binding.recyclerView, ProductSelectAdapter(listener), spacing = 5.dp)
+
+        init {
+            binding.recyclerView.isNestedScrollingEnabled = false
+        }
+
         override fun bind(data: HomeFeedResponse.Data) {
             binding.title.text = data.title
-            // 卡片 url 是「同价位对比」之类的机型列表页
             binding.header.setOnClickListener {
                 listener.onOpenLink(it, data.url, data.title)
             }
-            binding.recyclerView.apply {
-                isNestedScrollingEnabled = false
-                layoutManager = LinearLayoutManager(context).also {
-                    it.orientation = LinearLayoutManager.HORIZONTAL
-                }
-                adapter = ProductSelectAdapter(listener).also {
-                    it.submitList(data.entities.orEmpty())
-                }
-                if (itemDecorationCount == 0)
-                    addItemDecoration(LinearItemDecoration1(5.dp))
-            }
+            rows.bind(data.entities)
         }
     }
 

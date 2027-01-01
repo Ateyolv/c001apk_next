@@ -43,6 +43,7 @@ import com.example.c001apk.util.dp
 import com.example.c001apk.view.BadgedImageView
 import com.google.android.material.shape.RoundedCornerTreatment
 import com.google.android.material.shape.ShapeAppearanceModel
+import java.util.BitSet
 
 
 class NineGridImageView @JvmOverloads constructor(
@@ -61,7 +62,8 @@ class NineGridImageView @JvmOverloads constructor(
     private var urlList: List<String> = emptyList()
     private var dimImages = false
     private var showLive = false
-    private var loadOnLayout = false
+    // A cell may be rebound more than once before the next non-zero layout.
+    private val pendingLoads = BitSet()
     private var retryOnBind = false
     private val markFailed = { retryOnBind = true }
 
@@ -158,11 +160,11 @@ class NineGridImageView @JvmOverloads constructor(
             // changes size. Drop that request, then let Glide read the new cell bounds.
             if (resized && image.width > 0) Glide.with(this).clear(image)
             image.layout(left, top, left + singleWidth, top + singleHeight)
-            if (loadOnLayout || resized) {
+            if (resized || pendingLoads[i]) {
                 ImageUtil.showIMG(image, urlList[i], onFail = markFailed)
             }
         }
-        loadOnLayout = false
+        pendingLoads.clear()
     }
 
     private fun generateChildrenLayout(length: Int) {
@@ -208,7 +210,8 @@ class NineGridImageView @JvmOverloads constructor(
             imgWidth = size.first
             imgHeight = size.second
         }
-        if (!urlsChanged && !liveChanged && dim == dimImages && !retryOnBind) return
+        val reloadAll = dim != dimImages || retryOnBind
+        if (!urlsChanged && !liveChanged && !reloadAll) return
 
         dimImages = dim
         showLive = live
@@ -219,6 +222,7 @@ class NineGridImageView @JvmOverloads constructor(
         // identity, the shape paths and the click listener through RecyclerView rebinds.
         for (i in childCount - 1 downTo urlList.size) {
             val image = getChildAt(i) as BadgedImageView
+            pendingLoads.clear(i)
             release(image)
             removeViewAt(i)
         }
@@ -227,6 +231,7 @@ class NineGridImageView @JvmOverloads constructor(
             image.scaleType = if (urlList.size == 1) ImageView.ScaleType.FIT_CENTER
                 else ImageView.ScaleType.CENTER_CROP
             val changed = previous.getOrNull(i) != url
+            if (changed || reloadAll) pendingLoads.set(i)
             if (changed && i < previous.size) {
                 release(image)
                 image.visibility = VISIBLE
@@ -236,7 +241,6 @@ class NineGridImageView @JvmOverloads constructor(
                 if (LivePhoto.isLive(url) && isFeedDetail) LivePhotoInline.bind(image, url)
             }
         }
-        loadOnLayout = urlList.isNotEmpty()
         requestLayout()
     }
 

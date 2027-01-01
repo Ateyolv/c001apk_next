@@ -11,52 +11,103 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
-import com.example.c001apk.BR
 import com.example.c001apk.R
 import com.example.c001apk.adapter.ItemListener
 import com.example.c001apk.databinding.ItemFeedContentReplyItemBinding
+import com.example.c001apk.databinding.ItemFeedReplyPreviewBinding
 import com.example.c001apk.logic.model.Like
 import com.example.c001apk.logic.model.TotalReplyResponse
 import com.example.c001apk.util.SpannableStringBuilderUtil
 import com.example.c001apk.util.dp
-import com.example.c001apk.view.LinkMovementClickMethod
+import com.example.c001apk.view.SelectableLinkMovementMethod
 import com.google.android.material.color.MaterialColors
 
 class FeedReplyAdapter(
     private val listener: ItemListener
-) :
-    ListAdapter<TotalReplyResponse.Data, FeedReplyAdapter.ViewHolder>(FeedReplyDiffCallback()) {
+) : ListAdapter<TotalReplyResponse.Data, FeedReplyAdapter.ViewHolder>(FeedReplyDiffCallback()) {
 
-    class ViewHolder(val binding: ItemFeedContentReplyItemBinding, val listener: ItemListener) :
+    class ViewHolder(val binding: ItemFeedContentReplyItemBinding, private val listener: ItemListener) :
         RecyclerView.ViewHolder(binding.root) {
-        var id: String = ""
-        var uid: String = ""
-        var username: String = ""
-        var message: String = ""
+        private var preview: ItemFeedReplyPreviewBinding? = null
+        private var rows: List<TotalReplyResponse.Data> = emptyList()
 
         init {
+            binding.listener = listener
             itemView.setOnClickListener {
+                val reply = binding.data ?: return@setOnClickListener
                 listener.onReply(
-                    id, uid, uid, username,
+                    reply.id, reply.uid, reply.uid, reply.userInfo.username,
                     bindingAdapterPosition, null
                 )
             }
-
             binding.expand.setOnClickListener {
-                listener.onExpand(
-                    it, id, uid,
-                    message, bindingAdapterPosition, null
+                val reply = binding.data ?: return@setOnClickListener
+                listener.onExpand(it, reply.id, reply.uid, reply.message, bindingAdapterPosition, null)
+            }
+        }
+
+        // 首次有内容时才把预览卡片加到原 ConstraintLayout，由父布局解析 XML 里的约束。
+        private fun createPreview(): ItemFeedReplyPreviewBinding {
+            val context = itemView.context
+            val card = ItemFeedReplyPreviewBinding.inflate(
+                LayoutInflater.from(context), itemView as ViewGroup, true
+            )
+            if (itemView.layoutParams is StaggeredGridLayoutManager.LayoutParams) {
+                card.root.setCardBackgroundColor(
+                    MaterialColors.getColor(context, android.R.attr.windowBackground, 0)
                 )
             }
+            card.totalReply.setOnClickListener {
+                val reply = binding.data ?: return@setOnClickListener
+                listener.showTotalReply(reply.id, reply.uid, bindingAdapterPosition, null)
+            }
+            preview = card
+            return card
+        }
+
+        private fun createRow(parent: ViewGroup, index: Int): TextView {
+            val text = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_feed_content_reply_to_reply_item, parent, false) as TextView
+            SelectableLinkMovementMethod.applyTo(text)
+            text.highlightColor = ColorUtils.setAlphaComponent(
+                MaterialColors.getColor(parent.context, androidx.appcompat.R.attr.colorPrimaryDark, 0), 128
+            )
+            text.setOnClickListener {
+                val reply = binding.data ?: return@setOnClickListener
+                val row = rows.getOrNull(index) ?: return@setOnClickListener
+                listener.onReply(row.id, reply.uid, row.uid, row.username, bindingAdapterPosition, index)
+            }
+            parent.addView(text, index)
+            return text
+        }
+
+        @SuppressLint("SetTextI18n")
+        fun bindReplyRows(reply: TotalReplyResponse.Data) {
+            rows = reply.replyRows.orEmpty()
+            val hasMore = (reply.replyRowsMore ?: 0) != 0
+            val visible = rows.isNotEmpty() || hasMore
+            val card = preview ?: if (visible) createPreview() else return
+            card.root.isVisible = visible
+            // “查看更多”始终在最后，只有前面的文本行参与复用。
+            val container = card.linearLayout
+            val oldCount = container.childCount - 1
+            if (oldCount > rows.size) container.removeViews(rows.size, oldCount - rows.size)
+            rows.forEachIndexed { index, row ->
+                val text = if (index < oldCount) container.getChildAt(index) as TextView
+                    else createRow(container, index)
+                text.text = SpannableStringBuilderUtil.setText(
+                    text.context, row.message, text.textSize, row.picArr
+                ) {
+                    listener.showTotalReply(reply.id, reply.uid, bindingAdapterPosition, null, true)
+                }
+            }
+            card.totalReply.isVisible = hasMore
+            if (hasMore) card.totalReply.text = "查看更多回复(${reply.replynum})"
         }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val binding = ItemFeedContentReplyItemBinding.inflate(
-            LayoutInflater.from(parent.context),
-            parent,
-            false
-        )
+        val binding = ItemFeedContentReplyItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         binding.root.apply {
             if (layoutParams is StaggeredGridLayoutManager.LayoutParams) {
                 background = parent.context.getDrawable(R.drawable.text_card_bg)
@@ -71,160 +122,67 @@ class FeedReplyAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val reply = currentList[position]
-
-        holder.id = reply.id
-        holder.uid = reply.uid
-        holder.username = reply.userInfo.username
-        holder.message = reply.message
-
-        holder.binding.setVariable(BR.data, reply)
-        holder.binding.setVariable(BR.listener, listener)
-        holder.binding.setVariable(
-            BR.likeData, Like(
-                reply.likenum,
-                reply.userAction?.like ?: 0
-            )
-        )
-
-        bindReplyRows(holder)
+        val reply = getItem(position)
+        holder.binding.data = reply
+        holder.binding.likeData = Like(reply.likenum, reply.userAction?.like ?: 0)
+        holder.bindReplyRows(reply)
+        holder.binding.executePendingBindings()
     }
 
-    override fun onBindViewHolder(
-        holder: ViewHolder,
-        position: Int,
-        payloads: MutableList<Any>
-    ) {
-        if (payloads.isEmpty()) {
-            onBindViewHolder(holder, position)
-        } else {
-            when (payloads[0]) {
-                "like" -> {
-                    holder.binding.likeData = Like(
-                        currentList[position].likenum,
-                        currentList[position].userAction?.like ?: 0
-                    )
-                    holder.binding.executePendingBindings()
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isEmpty()) return onBindViewHolder(holder, position)
+        var likes = false
+        var preview = false
+        for (payload in payloads) {
+            when (payload) {
+                ReplyChange.LIKE -> likes = true
+                ReplyChange.PREVIEW -> preview = true
+                ReplyChange.BOTH -> {
+                    likes = true
+                    preview = true
                 }
-
-                "reply" -> {
-                    bindReplyRows(holder)
-                }
+                else -> return onBindViewHolder(holder, position)
             }
         }
+        val reply = getItem(position)
+        if (likes) holder.binding.likeData = Like(reply.likenum, reply.userAction?.like ?: 0)
+        if (preview) holder.bindReplyRows(reply)
+        holder.binding.executePendingBindings()
     }
-
-    @SuppressLint("SetTextI18n")
-    private fun bindReplyRows(
-        holder: ViewHolder
-    ) {
-        val reply = currentList[holder.bindingAdapterPosition]
-        holder.binding.apply {
-            replyLayout.isVisible =
-                if (reply.replyRows == null) false
-                else if (reply.replyRows?.isEmpty() == true && reply.replyRowsMore == 0) false
-                else true
-
-            val rowCount = reply.replyRows?.size ?: 0
-            if (linearLayout.childCount > rowCount) {
-                linearLayout.removeViews(rowCount, linearLayout.childCount - rowCount)
-            }
-            reply.replyRows?.let { replyRows ->
-                if (holder.itemView.layoutParams is StaggeredGridLayoutManager.LayoutParams) {
-                    replyLayout.setCardBackgroundColor(
-                        MaterialColors.getColor(
-                            holder.itemView.context,
-                            android.R.attr.windowBackground,
-                            0
-                        )
-                    )
-                }
-                val context = holder.itemView.context
-                replyRows.forEachIndexed { index, replyData ->
-                    val view = linearLayout.getChildAt(index) ?: LayoutInflater.from(context).inflate(
-                        R.layout.item_feed_content_reply_to_reply_item, linearLayout, false
-                    ).also { linearLayout.addView(it) }
-                    view.findViewById<TextView>(R.id.reply).apply {
-                        com.example.c001apk.view.SelectableLinkMovementMethod.applyTo(this)
-                        highlightColor = ColorUtils.setAlphaComponent(
-                            MaterialColors.getColor(
-                                context,
-                                androidx.appcompat.R.attr.colorPrimaryDark,
-                                0
-                            ), 128
-                        )
-                        text = SpannableStringBuilderUtil.setText(
-                            context,
-                            replyData.message,
-                            textSize,
-                            replyData.picArr
-                        ) {
-                            this@FeedReplyAdapter.listener.showTotalReply(
-                                reply.id,
-                                reply.uid,
-                                holder.bindingAdapterPosition,
-                                null,
-                                true
-                            )
-                        }
-                    }
-                    view.setOnClickListener {
-                        this@FeedReplyAdapter.listener.onReply(
-                            replyData.id, reply.uid, replyData.uid, replyData.username,
-                            holder.bindingAdapterPosition, index
-                        )
-                    }
-                }
-            }
-
-            if (reply.replyRowsMore != 0) {
-                totalReply.apply {
-                    isVisible = true
-                    text = "查看更多回复(${reply.replynum})"
-                    setOnClickListener {
-                        this@FeedReplyAdapter.listener.showTotalReply(
-                            reply.id, reply.uid,
-                            holder.bindingAdapterPosition,
-                            null
-                        )
-                    }
-                }
-            } else
-                totalReply.isVisible = false
-
-            executePendingBindings()
-        }
-    }
-
 }
 
+// 主体有变化（包括置顶标记、头像或回复总数）时，不能只更新赞数或预览。
+internal fun TotalReplyResponse.Data.sameReplyBody(other: TotalReplyResponse.Data): Boolean =
+    id == other.id && uid == other.uid && entityType == other.entityType &&
+        username == other.username && userInfo == other.userInfo && userAvatar == other.userAvatar &&
+        message == other.message && pic == other.pic && picArr == other.picArr &&
+        dateline == other.dateline && replynum == other.replynum
+
+internal fun TotalReplyResponse.Data.sameLikes(other: TotalReplyResponse.Data): Boolean =
+    likenum == other.likenum && userAction?.like == other.userAction?.like
+
+private enum class ReplyChange { LIKE, PREVIEW, BOTH }
+
 class FeedReplyDiffCallback : DiffUtil.ItemCallback<TotalReplyResponse.Data>() {
-    override fun areItemsTheSame(
-        oldItem: TotalReplyResponse.Data,
-        newItem: TotalReplyResponse.Data
-    ): Boolean {
-        return oldItem.id == newItem.id
-    }
+    override fun areItemsTheSame(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data) =
+        oldItem.id == newItem.id
 
-    override fun areContentsTheSame(
-        oldItem: TotalReplyResponse.Data,
-        newItem: TotalReplyResponse.Data
-    ): Boolean {
-        // username 也要比：贴主置顶 / 取消置顶只是往 username 上增删 " [置顶]" 标记，
-        // 不比它就判成「内容没变」，条目不会重绑，标记要等条目被回收复用才出现。
-        // 只动 likenum / lastupdate 时 [getChangePayload] 仍走局部刷新，不受影响；
-        // username 变了但这两项没变时它返回 null，RecyclerView 自然走整条重绑。
-        return oldItem.likenum == newItem.likenum &&
-                oldItem.lastupdate == newItem.lastupdate &&
-                oldItem.username == newItem.username
-    }
+    private fun samePreview(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data) =
+        oldItem.replyRowsMore == newItem.replyRowsMore && oldItem.replyRows == newItem.replyRows
 
-    override fun getChangePayload(
-        oldItem: TotalReplyResponse.Data,
-        newItem: TotalReplyResponse.Data
-    ): Any? {
-        return if (oldItem.likenum != newItem.likenum) "like"
-        else if (oldItem.lastupdate != newItem.lastupdate) "reply"
-        else null
+    override fun areContentsTheSame(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data) =
+        oldItem === newItem || (oldItem.sameLikes(newItem) && oldItem.sameReplyBody(newItem) &&
+            samePreview(oldItem, newItem))
+
+    override fun getChangePayload(oldItem: TotalReplyResponse.Data, newItem: TotalReplyResponse.Data): Any? {
+        if (!oldItem.sameReplyBody(newItem)) return null
+        val likes = !oldItem.sameLikes(newItem)
+        val preview = !samePreview(oldItem, newItem)
+        return when {
+            likes && preview -> ReplyChange.BOTH
+            likes -> ReplyChange.LIKE
+            preview -> ReplyChange.PREVIEW
+            else -> null
+        }
     }
 }

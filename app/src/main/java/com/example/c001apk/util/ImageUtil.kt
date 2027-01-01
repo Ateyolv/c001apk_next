@@ -66,6 +66,11 @@ object ImageUtil {
     private const val CHAT_MAX_WIDTH_DP = 220f
     private const val CHAT_MAX_HEIGHT_DP = 260f
 
+    // 所有图片请求使用同一个固定 UA；LazyHeaders 是不可变的，按需构造一次。
+    internal val imageHeaders: LazyHeaders by lazy {
+        LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
+    }
+
     private var filename = ""
     private lateinit var imagesDir: File
     private lateinit var imageCheckDir: File
@@ -93,10 +98,7 @@ object ImageUtil {
             // 离线存档的图是本机文件（见 UrlUtil.LOCAL_IMAGE_SCHEME）：交给 Glide 的 File
             // 加载器。不能喂 GlideUrl —— 那一路是 OkHttp，只认 http(s)，见 file:// 直接抛
             val localPath = url.localImagePath
-            val model: Any = if (localPath != null) File(localPath) else GlideUrl(
-                url.http2https,
-                LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
-            )
+            val model: Any = if (localPath != null) File(localPath) else GlideUrl(url.http2https, imageHeaders)
             // The Drawable pipeline also decodes animated GIFs. asGif() would create a
             // separate builder, not configure the RequestManager used for this load.
             Glide.with(view).load(model)
@@ -139,16 +141,16 @@ object ImageUtil {
                     }
                 }
                 .into(view)
+        } else {
+            // RecyclerView 复用到无图条目时，旧请求（含尚未返回的请求）不能继续占用目标。
+            Glide.with(view).clear(view)
         }
     }
 
     /** Detail large-cover pages use fit, not the grid's center crop. Local archives stay local. */
     fun showLargeCover(view: ImageView, url: String) {
         val localPath = url.localImagePath
-        val model: Any = if (localPath != null) File(localPath) else GlideUrl(
-            url.http2https,
-            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
-        )
+        val model: Any = if (localPath != null) File(localPath) else GlideUrl(url.http2https, imageHeaders)
         val gif = url.removeSuffix(".s.jpg").substringBefore('?').substringBefore('#')
             .endsWith(".gif", ignoreCase = true)
         val transforms = mutableListOf<com.bumptech.glide.load.Transformation<android.graphics.Bitmap>>()
@@ -176,10 +178,7 @@ object ImageUtil {
     @SuppressLint("CheckResult")
     fun showChatIMG(view: ImageView, url: String?, width: Int = 0, height: Int = 0) {
         if (url.isNullOrEmpty()) return
-        val newUrl = GlideUrl(
-            url,
-            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
-        )
+        val newUrl = GlideUrl(url, imageHeaders)
         val request = Glide.with(view).load(newUrl)
         if (width > 0 && height > 0) {
             // 气泡按图片真实比例算好了尺寸（见 [chatImageSize]），按同一个尺寸取图，
@@ -211,12 +210,7 @@ object ImageUtil {
             try {
                 val file = Glide.with(context.applicationContext)
                     .asFile()
-                    .load(
-                        GlideUrl(
-                            url,
-                            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
-                        )
-                    )
+                    .load(GlideUrl(url, imageHeaders))
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
                     .submit()
                     .get()
@@ -242,12 +236,7 @@ object ImageUtil {
             runCatching {
                 val file = Glide.with(context.applicationContext)
                     .asFile()
-                    .load(
-                        GlideUrl(
-                            url.http2https,
-                            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
-                        )
-                    )
+                    .load(GlideUrl(url.http2https, imageHeaders))
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
                     .submit()
                     .get()
@@ -699,10 +688,7 @@ object ImageUtil {
     private fun downloadPicture(context: Context, url: String?, fileName: String, isEnd: Boolean) {
         // 本机图（离线存档）不用再下载：直接 load 一个 File，Glide 会把源文件原样交回来
         val localPath = url?.localImagePath
-        val model: Any = if (localPath != null) File(localPath) else GlideUrl(
-            url?.imageUrl,
-            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
-        )
+        val model: Any = if (localPath != null) File(localPath) else GlideUrl(url?.imageUrl, imageHeaders)
         Glide.with(context).downloadOnly().load(model).into(object : FileTarget() {
             override fun onLoadFailed(errorDrawable: Drawable?) {
                 super.onLoadFailed(errorDrawable)

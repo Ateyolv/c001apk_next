@@ -28,21 +28,30 @@ class HomeFeedDiffCallback : DiffUtil.ItemCallback<HomeFeedResponse.Data>() {
         oldItem: HomeFeedResponse.Data,
         newItem: HomeFeedResponse.Data
     ): Boolean {
-        if (oldItem.entityId == "c001apk-search-sort" || newItem.entityId == "c001apk-search-sort")
-            return oldItem == newItem
-        return if ((oldItem.entityTemplate == "iconMiniScrollCard" && newItem.entityTemplate == "iconMiniScrollCard")
-            || oldItem.entityTemplate == "iconMiniGridCard" && newItem.entityTemplate == "iconMiniGridCard"
-        )
-            oldItem == newItem
-        else oldItem.lastupdate == newItem.lastupdate && oldItem.likenum == newItem.likenum
-                && oldItem.isFollow == newItem.isFollow && oldItem.isStickTop == newItem.isStickTop
+        if (oldItem === newItem) return true
+        // 卡片换标题、子项或排版时不一定带 lastupdate，不能当作仅赞数变化。
+        if (oldItem.entityType == "card" || newItem.entityType == "card" ||
+            oldItem.entityId == "c001apk-search-sort" || newItem.entityId == "c001apk-search-sort"
+        ) return oldItem == newItem
+        return oldItem.lastupdate == newItem.lastupdate && oldItem.likenum == newItem.likenum &&
+            oldItem.userAction?.like == newItem.userAction?.like &&
+            oldItem.isFollow == newItem.isFollow && oldItem.isStickTop == newItem.isStickTop
     }
 
     override fun getChangePayload(
         oldItem: HomeFeedResponse.Data,
         newItem: HomeFeedResponse.Data
     ): Any? {
-        return if (oldItem.likenum != newItem.likenum || oldItem.isFollow != newItem.isFollow) true else null
+        if (oldItem.entityType != newItem.entityType || oldItem.entityTemplate != newItem.entityTemplate ||
+            oldItem.lastupdate != newItem.lastupdate || oldItem.isStickTop != newItem.isStickTop
+        ) return null
+        val like = oldItem.likenum != newItem.likenum || oldItem.userAction?.like != newItem.userAction?.like
+        val follow = oldItem.isFollow != newItem.isFollow
+        return when (newItem.entityType.orEmpty()) {
+            "feed", "feed_reply" -> if (like && !follow) true else null
+            "contacts", "user" -> if (follow && !like) true else null
+            else -> null
+        }
     }
 
 }

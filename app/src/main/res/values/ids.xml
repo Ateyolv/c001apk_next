@@ -5,4 +5,5 @@
 
     <item name="live_photo_session" type="id" />
     <item name="local_follow_binding" type="id" />
+    <item name="action_icon_binding" type="id" />
 </resources>

@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.GregorianCalendar
+import java.util.Locale
+import java.util.TimeZone
 
 object DateUtils {
     private const val ONE_MINUTE: Long = 60
@@ -51,49 +54,48 @@ object DateUtils {
             return simple.format(calendar.time)
         }
 
-    /**
-     * 距离今天多久
-     *
-     * @param time
-     * @return
-     */
+    /** 动态、回复的时间均为 Unix 秒。 */
     @JvmStatic
-    @Suppress("DEPRECATION")
-    @SuppressLint("SimpleDateFormat")
-    fun fromToday(time: Long): String {
-        //Calendar calendar = Calendar.getInstance();
-        //calendar.setTime(date);
+    fun fromToday(time: Long): String = fromTodayAt(time, System.currentTimeMillis() / 1000)
 
-        //long time = date.getTime() / 1000;
-        val now = Date().time / 1000
+    internal fun fromTodayAt(time: Long, now: Long): String {
         val ago = now - time
-        return if (ago == 0L) {
-            "刚刚"
-        } else if (ago < 60) {
-            ago.toString() + "秒前"
-        } else if (ago <= ONE_HOUR) (ago / ONE_MINUTE).toString() + "分钟前" else if (ago <= ONE_DAY) (ago / ONE_HOUR).toString() + "小时前" //+ (ago % ONE_HOUR / ONE_MINUTE) + "分钟前";
-        else if (ago <= ONE_DAY * 2) "1天前" //+ calendar.get(Calendar.HOUR_OF_DAY) + ":" + calendar.get(Calendar.MINUTE) + ":" + calendar.get(Calendar.SECOND);
-        else if (ago <= ONE_DAY * 3) "2天前" //+ calendar.get(Calendar.HOUR_OF_DAY) + ":" + calendar.get(Calendar.MINUTE) + ":" + calendar.get(Calendar.SECOND);
-        else if (ago <= ONE_MONTH) {
-            val day = ago / ONE_DAY
-            day.toString() + "天前" //+ calendar.get(Calendar.HOUR_OF_DAY) + ":" + calendar.get(Calendar.MINUTE) + ":" + calendar.get(Calendar.SECOND);
-        } else {
-            val date = (time * 1000).toString().toLong()
-            val sdf: SimpleDateFormat = if (Date(time * 1000).year == Date().year) {
-                SimpleDateFormat("M月d日")
-                /*long month = ago / ONE_MONTH;
-                long day = ago % ONE_MONTH / ONE_DAY;
-                return month + "个月" + day + "天前"
-                        + calendar.get(Calendar.HOUR_OF_DAY) + "点"
-                        + calendar.get(Calendar.MINUTE) + "分";*/
-            } else {
-                SimpleDateFormat("yyyy年M月d日")
-                /* long year = ago / ONE_YEAR;
-                int month = calendar.get(Calendar.MONTH) + 1;// JANUARY which is 0 so month+1
-                return year + "年前" + month + "月" + calendar.get(Calendar.DATE)
-                        + "日";*/
-            }
-            sdf.format(Date(date))
+        return when {
+            ago == 0L -> "刚刚"
+            ago < ONE_MINUTE -> "${ago}秒前"
+            ago <= ONE_HOUR -> "${ago / ONE_MINUTE}分钟前"
+            ago <= ONE_DAY -> "${ago / ONE_HOUR}小时前"
+            ago <= ONE_DAY * 2 -> "1天前"
+            ago <= ONE_DAY * 3 -> "2天前"
+            ago <= ONE_MONTH -> "${ago / ONE_DAY}天前"
+            else -> feedDateFormats().format(time, now)
+        }
+    }
+
+    // SimpleDateFormat 和 Calendar 都可变；每线程只保留当前语言、时区的一组，不缓存时间文案。
+    private val feedFormats = ThreadLocal<FeedDateFormats>()
+
+    private fun feedDateFormats(): FeedDateFormats {
+        val locale = Locale.getDefault(Locale.Category.FORMAT)
+        val zone = TimeZone.getDefault()
+        val cached = feedFormats.get()
+        if (cached != null && cached.locale == locale && cached.zone == zone) return cached
+        return FeedDateFormats(locale, zone).also { feedFormats.set(it) }
+    }
+
+    private class FeedDateFormats(val locale: Locale, val zone: TimeZone) {
+        private val monthDay = SimpleDateFormat("M月d日", locale).apply { timeZone = zone }
+        private val fullDate = SimpleDateFormat("yyyy年M月d日", locale).apply { timeZone = zone }
+        // 与原先 Date.year 一样按本地公历年判断，即使显示语言使用其他历法。
+        private val calendar = GregorianCalendar(zone, Locale.ROOT)
+
+        fun format(time: Long, now: Long): String {
+            calendar.timeInMillis = now * 1000
+            val year = calendar[Calendar.YEAR]
+            val era = calendar[Calendar.ERA]
+            calendar.timeInMillis = time * 1000
+            val sameYear = calendar[Calendar.YEAR] == year && calendar[Calendar.ERA] == era
+            return (if (sameYear) monthDay else fullDate).format(calendar.time)
         }
     }
 
