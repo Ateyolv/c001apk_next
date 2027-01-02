@@ -32,14 +32,14 @@ class WorkProbeTest {
         assertEquals(Looper.getMainLooper(), Looper.myLooper())
         WorkProbe.start(android.os.SystemClock.elapsedRealtime())
         try {
-            WorkProbe.page("FeedActivity/FeedFragment")
-            repeat(6) { WorkProbe.measure("feed.list.bind") { Thread.sleep(2) } }
-            WorkProbe.measure("private URL https://invalid") { Unit }
+            WorkProbe.page("TestActivity/TestFragment")
+            repeat(6) { WorkProbe.record("feed.list.bind", 2_000_000L) }
+            WorkProbe.record("private URL https://invalid", 0L)
             val report = WorkProbe.report()
             val operations = report.getJSONArray("operations")
             assertEquals(1, operations.length())
             val item = operations.getJSONObject(0)
-            assertEquals("FeedActivity/FeedFragment/feed.list.bind", item.getString("group"))
+            assertEquals("TestActivity/TestFragment/feed.list.bind", item.getString("group"))
             assertEquals(6, item.getInt("calls"))
             assertTrue(item.getDouble("totalMs") >= 6.0)
             assertTrue(item.getInt("over1ms") >= 6)
@@ -55,6 +55,7 @@ class WorkProbeTest {
 
     @Test fun exceptionTimingIsCountedWithoutChangingTheException() {
         WorkProbe.start(android.os.SystemClock.elapsedRealtime())
+        WorkProbe.page("TestActivity")
         try {
             try {
                 WorkProbe.measure("text.render") { throw UnsupportedOperationException("private input") }

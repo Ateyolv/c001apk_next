@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -25,6 +27,9 @@ class HealthProbeTest {
             probe.resume("FeedActivity/FeedFragment")
             probe.stop()
             probe.pause()
+            val drained = CountDownLatch(1)
+            Handler(thread.looper).post { drained.countDown() }
+            assertTrue(drained.await(2, TimeUnit.SECONDS))
             val report = probe.report()
             assertEquals("mainLoopPingIntervalMs", 500L, report.getLong("mainLoopPingIntervalMs"))
             assertEquals("sampleIntervalMs", 1000L, report.getLong("sampleIntervalMs"))

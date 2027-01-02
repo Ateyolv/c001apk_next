@@ -300,7 +300,10 @@ private class Recording(private val app: Application, private val showMarker: Bo
 
     override fun onActivityResumed(a: Activity) {
         main.removeCallbacks(background)
-        if (a is DiagnosticsActivity) { UiDiagnostics.stop("returned"); return }
+        if (a is DiagnosticsActivity) {
+            if (a !== activity) unbind()
+            return
+        }
         if (a !== activity) unbind()
         if (!isRecordable(a)) { event("excluded"); return }
         activity = a
