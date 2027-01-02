@@ -24,14 +24,18 @@ internal object ViewProbe {
     fun capture(root: View, detailed: Boolean, onRecycler: (RecyclerView) -> Unit): ViewSnapshot {
         val start = SystemClock.elapsedRealtimeNanos()
         val budgetNs = if (detailed) 6_000_000L else 3_000_000L
-        return Traversal(detailed, start + budgetNs, onRecycler).capture(root, start)
+        val attachedWindow = Looper.myLooper() == Looper.getMainLooper() && runCatching {
+            root.isAttachedToWindow && root.isShown && root.getGlobalVisibleRect(Rect())
+        }.getOrDefault(false)
+        return Traversal(detailed, start + budgetNs, onRecycler, attachedWindow).capture(root, start)
     }
 
     // Only this short-lived object owns the callback and scratch space, never the snapshot.
     private class Traversal(
         detailed: Boolean,
         private val deadline: Long,
-        private val onRecycler: (RecyclerView) -> Unit
+        private val onRecycler: (RecyclerView) -> Unit,
+        private val attachedWindow: Boolean
     ) {
         private val nodes = if (detailed) ArrayList<ViewSnapshot.Node>(64) else null
         private val lists = ArrayList<ViewSnapshot.ListInfo>(4)
@@ -71,7 +75,7 @@ internal object ViewProbe {
             val children = group?.childCount ?: 0
             val visible = view.visibility == View.VISIBLE && view.alpha > 0f
             // ViewPager2 also uses a RecyclerView: don't spend the budget inside off-screen pages.
-            val inView = visible && (!listChild || view.getGlobalVisibleRect(bounds))
+            val inView = visible && (!attachedWindow || !listChild || view.getGlobalVisibleRect(bounds))
             val requested = view.isLayoutRequested
             nodes?.add(ViewSnapshot.Node(view, idName(view), parent, depth, requested, children, opaque))
             count++
@@ -80,8 +84,8 @@ internal object ViewProbe {
             if (view is ImageView) images++
             if (!inView || group == null) return
             if (view is RecyclerView) {
-                if (!view.isShown || view.windowVisibility != View.VISIBLE ||
-                    !view.getGlobalVisibleRect(bounds)) return
+                if (attachedWindow && (!view.isShown || view.windowVisibility != View.VISIBLE ||
+                    !view.getGlobalVisibleRect(bounds))) return
                 try {
                     onRecycler(view)
                 } catch (_: Exception) {
