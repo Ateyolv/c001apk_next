@@ -21,13 +21,7 @@
             type="com.example.c001apk.adapter.ItemListener" />
 
     </data>
-    <!-- 2026-10-31：竖向 LinearLayout => 横幅在上、卡片在下，**不重叠** ✓
-         （原来用 FrameLayout 是覆盖式，会把作者行压住 ✗）-->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
-    
+    <!-- 卡片本身作为动态行根节点，避免滚动列表中多一层单子节点容器。 -->
     <com.google.android.material.card.MaterialCardView android:id="@+id/blurContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -363,8 +357,6 @@
         </androidx.constraintlayout.widget.ConstraintLayout>
 
     </com.google.android.material.card.MaterialCardView>
-
-</LinearLayout>
 
 
 

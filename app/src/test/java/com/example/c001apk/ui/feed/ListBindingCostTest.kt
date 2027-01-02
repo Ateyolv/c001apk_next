@@ -3,6 +3,7 @@ package com.example.c001apk.ui.feed
 import android.app.Application
 import android.graphics.drawable.Drawable
 import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -13,11 +14,13 @@ import com.example.c001apk.R
 import com.example.c001apk.adapter.AppAdapter
 import com.example.c001apk.adapter.ItemListener
 import com.example.c001apk.adapter.setLike
+import com.example.c001apk.databinding.ItemHomeFeedBinding
 import com.example.c001apk.logic.model.HomeFeedResponse
 import com.example.c001apk.logic.model.TotalReplyResponse
 import com.example.c001apk.logic.network.LenientGson
 import com.example.c001apk.ui.feed.reply.reply2reply.Reply2ReplyTotalAdapter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,6 +86,11 @@ class ListBindingCostTest {
             assertEquals(1, list.adapter!!.itemCount)
         }
         println("List cost: miniCardBinds=20 adapters=${adapters.size} managers=${managers.size}")
+    }
+
+    @Test fun feedRowUsesCardAsRoot() {
+        val binding = ItemHomeFeedBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        assertSame(binding.root, binding.blurContainer)
     }
 
     @Test fun feedMoreButtonTracksReusedBody() {

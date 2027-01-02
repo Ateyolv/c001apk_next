@@ -30,6 +30,8 @@ import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.WeakHashMap
 
+private const val MAX_SCROLL_PROFILES = 32
+
 /** Process-local, opt-in recorder. Only the completed value-only report outlives a session. */
 internal object UiDiagnostics {
     const val LIMIT_MS = 120_000L
@@ -108,6 +110,15 @@ private class Recording(private val app: Application, private val showMarker: Bo
     private var ignoredEvents = 0
     private var markers = 0
     private val lists = WeakHashMap<RecyclerView, Boolean>()
+    private data class ScrollProfileEntry(
+        val page: String,
+        val adapter: String,
+        val listIndex: Int,
+        val stats: ScrollProfile
+    )
+    private val scrollProfiles = linkedMapOf<String, ScrollProfileEntry>()
+    private val listProfiles = WeakHashMap<RecyclerView, ScrollProfileEntry>()
+    private var nextScrollListIndex = 1
     private data class Note(val at: Long, val page: String, val kind: String, val value: Int)
     private data class Shot(val at: Long, val page: String, val why: String, val data: ViewSnapshot)
     private val events = ArrayDeque<Note>()
@@ -120,9 +131,25 @@ private class Recording(private val app: Application, private val showMarker: Bo
         events.addLast(Note(elapsed(), page, kind, value))
     }
 
+    private fun scrollProfileFor(list: RecyclerView): ScrollProfileEntry? {
+        val pageName = page.ifEmpty { "unknown" }.take(144)
+        val adapterName = list.adapter?.javaClass?.name?.take(160) ?: "no-adapter"
+        val cached = listProfiles[list]
+        if (cached != null && cached.page == pageName && cached.adapter == adapterName) return cached
+        cached?.stats?.finish(elapsed())
+        if (scrollProfiles.size >= MAX_SCROLL_PROFILES) return null
+        val listIndex = nextScrollListIndex++
+        val key = "$pageName#$listIndex"
+        val entry = ScrollProfileEntry(pageName, adapterName, listIndex, ScrollProfile())
+        scrollProfiles[key] = entry
+        listProfiles[list] = entry
+        return entry
+    }
+
     private val scroll = object : RecyclerView.OnScrollListener() {
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
             if (!lists.containsKey(recyclerView)) return
+            scrollProfileFor(recyclerView)?.stats?.onStateChanged(newState, elapsed())
             lists[recyclerView] = newState != RecyclerView.SCROLL_STATE_IDLE
             updateScroll()
             event("scrollState", newState)
@@ -131,6 +158,7 @@ private class Recording(private val app: Application, private val showMarker: Bo
             if (dx != 0 || dy != 0) {
                 scrollMoves++
                 distancePx += kotlin.math.abs(dx.toLong()) + kotlin.math.abs(dy.toLong())
+                scrollProfileFor(recyclerView)?.stats?.onScrolled(dx, dy)
             }
         }
     }
@@ -291,6 +319,9 @@ private class Recording(private val app: Application, private val showMarker: Bo
         WorkProbe.page(null)
         marker?.let { (it.parent as? ViewGroup)?.removeView(it) }
         marker = null
+        val stoppedAt = elapsed()
+        listProfiles.values.forEach { it.stats.finish(stoppedAt) }
+        listProfiles.clear()
         lists.keys.forEach { it.removeOnScrollListener(scroll) }
         lists.clear()
         scrollActive = false
@@ -334,6 +365,8 @@ private class Recording(private val app: Application, private val showMarker: Bo
         app.unregisterActivityLifecycleCallbacks(this)
         main.removeCallbacksAndMessages(null)
         unbind()
+        val stoppedAt = elapsed()
+        scrollProfiles.values.forEach { it.stats.finish(stoppedAt) }
         health.stop()
         WorkProbe.stop()
         val duration = elapsed()
@@ -358,6 +391,14 @@ private class Recording(private val app: Application, private val showMarker: Bo
                     put("work", WorkProbe.report())
                     put("scrollCallbacks", scrollMoves)
                     put("scrollAbsPx", distancePx)
+                    put("scrollProfiles", JSONArray().apply {
+                        scrollProfiles.values.forEach { profile ->
+                            put(profile.stats.toJson()
+                                .put("page", profile.page)
+                                .put("adapter", profile.adapter)
+                                .put("listIndex", profile.listIndex))
+                        }
+                    })
                     put("omittedEvents", ignoredEvents)
                     put("omittedSnapshots", ignoredSnapshots)
                     put("events", JSONArray().apply {
