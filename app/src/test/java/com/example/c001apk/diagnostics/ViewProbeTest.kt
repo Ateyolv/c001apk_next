@@ -55,7 +55,7 @@ class ViewProbeTest {
                 override fun getIntrinsicHeight() = 84
             })
         })
-        val copy = ViewProbe.capture(root, true) {}
+        val copy = ViewProbe.capture(root, true, {})
         label.isClickable = false
         label.layout(0, 0, 0, 0)
         root.removeAllViews()
@@ -93,7 +93,7 @@ class ViewProbeTest {
     @Test fun wideAndDeepTreesHaveHardLimitsEvenWithAFrozenClock() {
         val wide = FrameLayout(app)
         repeat(350) { wide.addView(View(app)) }
-        val detail = ViewProbe.capture(wide, true) {}.toJson()
+        val detail = ViewProbe.capture(wide, true, {}).toJson()
         assertEquals(300, detail.getJSONArray("nodes").length())
         assertTrue(detail.getBoolean("truncated"))
         val deep = FrameLayout(app)
@@ -103,7 +103,7 @@ class ViewProbeTest {
             parent.addView(next)
             parent = next
         }
-        val summary = ViewProbe.capture(deep, false) {}.toJson()
+        val summary = ViewProbe.capture(deep, false, {}).toJson()
         assertEquals(40, summary.getInt("maxDepth"))
         assertTrue(summary.getBoolean("truncated"))
         assertFalse(summary.has("nodes"))
