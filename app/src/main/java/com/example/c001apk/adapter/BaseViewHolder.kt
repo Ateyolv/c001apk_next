@@ -7,4 +7,6 @@ import com.example.c001apk.logic.model.HomeFeedResponse
 open class BaseViewHolder<T : ViewDataBinding>(@JvmField val dataBinding: T) :
     RecyclerView.ViewHolder(dataBinding.root) {
     open fun bind(data: HomeFeedResponse.Data) {}
+
+    internal open fun flushBindings() = dataBinding.executePendingBindings()
 }

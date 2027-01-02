@@ -12,7 +12,7 @@ abstract class BaseAdapter<T : ViewDataBinding> :
     override fun onBindViewHolder(holder: BaseViewHolder<T>, position: Int) {
         WorkProbe.measure("feed.list.bind") {
             holder.bind(currentList[position])
-            holder.dataBinding.executePendingBindings()
+            holder.flushBindings()
         }
     }
 }

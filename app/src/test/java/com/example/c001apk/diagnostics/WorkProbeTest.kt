@@ -53,6 +53,47 @@ class WorkProbeTest {
         assertEquals(6, after.getJSONArray("operations").getJSONObject(0).getInt("calls"))
     }
 
+    @Test fun nestedFeedBindStagesUseSeparateStaticGroups() {
+        assertEquals(Looper.getMainLooper(), Looper.myLooper())
+        WorkProbe.start(android.os.SystemClock.elapsedRealtime())
+        try {
+            WorkProbe.page("TestActivity/TestFragment")
+            val result = WorkProbe.measure("feed.list.bind") {
+                WorkProbe.measure("feed.row.holder") {
+                    WorkProbe.measure("feed.row.holder.video") { Unit }
+                    WorkProbe.measure("feed.row.holder.extra") { Unit }
+                }
+                WorkProbe.measure("feed.row.flush") { "bound" }
+            }
+            assertEquals("bound", result)
+
+            val report = WorkProbe.report()
+            val operations = report.getJSONArray("operations")
+            val groups = (0 until operations.length()).associate { index ->
+                val item = operations.getJSONObject(index)
+                item.getString("group").substringAfterLast('/') to item.getInt("calls")
+            }
+            if (com.example.c001apk.BuildConfig.UI_DIAGNOSTICS) {
+                assertEquals(
+                    mapOf(
+                        "feed.row.holder.video" to 1,
+                        "feed.row.holder.extra" to 1,
+                        "feed.row.holder" to 1,
+                        "feed.row.flush" to 1,
+                        "feed.list.bind" to 1
+                    ),
+                    groups
+                )
+                assertEquals(0L, report.getLong("omittedGroupsOrSlowEvents"))
+            } else {
+                // A non-diagnostic variant executes the same work without recording timings.
+                assertTrue(groups.isEmpty())
+            }
+        } finally {
+            WorkProbe.stop()
+        }
+    }
+
     @Test fun exceptionTimingIsCountedWithoutChangingTheException() {
         WorkProbe.start(android.os.SystemClock.elapsedRealtime())
         WorkProbe.page("TestActivity")
@@ -63,10 +104,15 @@ class WorkProbeTest {
             } catch (e: UnsupportedOperationException) {
                 assertEquals("private input", e.message)
             }
-            val item = WorkProbe.report().getJSONArray("operations").getJSONObject(0)
-            assertEquals("text.render", item.getString("group").substringAfterLast('/'))
-            assertEquals(1, item.getInt("calls"))
-            assertFalse(WorkProbe.report().toString().contains("private input"))
+            val report = WorkProbe.report()
+            if (com.example.c001apk.BuildConfig.UI_DIAGNOSTICS) {
+                val item = report.getJSONArray("operations").getJSONObject(0)
+                assertEquals("text.render", item.getString("group").substringAfterLast('/'))
+                assertEquals(1, item.getInt("calls"))
+            } else {
+                assertEquals(0, report.getJSONArray("operations").length())
+            }
+            assertFalse(report.toString().contains("private input"))
         } finally { WorkProbe.stop() }
     }
 }

@@ -198,7 +198,8 @@ class AppAdapter(
             }
         }
 
-        override fun bind(data: HomeFeedResponse.Data) {
+        // holder 包含两个槽位；报告中的父、子计时不能重复相加。
+        override fun bind(data: HomeFeedResponse.Data) = WorkProbe.measure("feed.row.holder") {
             entityType = data.entityType
             id = data.id ?: ""
             uid = data.uid ?: ""
@@ -211,9 +212,13 @@ class AppAdapter(
             // GONE 正文不一定收到布局回调；空正文直接收起入口。
             if (data.message.isNullOrEmpty()) binding.messageMore.isVisible = false
             // 视频槽：非视频动态（以及视频动态拿不到可播地址）内部会自己整块隐藏
-            binding.videoPart.bind(data)
+            WorkProbe.measure("feed.row.holder.video") { binding.videoPart.bind(data) }
             // 附加信息槽：二手 / 商品清单的跳转交给 ItemListener（自己只认链接，不认页面）
-            binding.extraPart.bind(data)
+            WorkProbe.measure("feed.row.holder.extra") { binding.extraPart.bind(data) }
+        }
+
+        internal override fun flushBindings() = WorkProbe.measure("feed.row.flush") {
+            super.flushBindings()
         }
 
         fun afterBinding() {
