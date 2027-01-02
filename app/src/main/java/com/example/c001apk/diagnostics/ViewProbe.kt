@@ -21,9 +21,14 @@ internal object ViewProbe {
     private const val MAX_DEPTH = 40
     private const val MAX_HOLDERS = 4
 
-    fun capture(root: View, detailed: Boolean, onRecycler: (RecyclerView) -> Unit): ViewSnapshot {
+    fun capture(
+        root: View,
+        detailed: Boolean,
+        onRecycler: (RecyclerView) -> Unit,
+        budgetMs: Long = if (detailed) 6L else 3L
+    ): ViewSnapshot {
         val start = SystemClock.elapsedRealtimeNanos()
-        val budgetNs = if (detailed) 6_000_000L else 3_000_000L
+        val budgetNs = budgetMs.coerceIn(1L, 20L) * 1_000_000L
         val attachedWindow = Looper.myLooper() == Looper.getMainLooper() && runCatching {
             root.isAttachedToWindow && root.isShown && root.getGlobalVisibleRect(Rect())
         }.getOrDefault(false)
