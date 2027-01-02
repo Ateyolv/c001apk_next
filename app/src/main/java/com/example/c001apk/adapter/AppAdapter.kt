@@ -144,6 +144,8 @@ class AppAdapter(
         var isStickTop: Boolean = false
 
         init {
+            binding.message.reuseRepeatedText = true
+            binding.forwardedMess.reuseRepeatedText = true
             binding.expand.setOnClickListener {
                 PopupMenu(it.context, it).apply {
                     menuInflater.inflate(R.menu.feed_reply_menu, menu).apply {

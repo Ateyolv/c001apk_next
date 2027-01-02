@@ -1,9 +1,10 @@
 package com.example.c001apk.view
 
 import android.app.Application
-import android.view.ContextThemeWrapper
 import android.text.Editable
+import android.text.Spanned
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.widget.TextView
 import com.example.c001apk.MyApplication
 import com.example.c001apk.R
@@ -29,18 +30,43 @@ class LinkTextViewRenderCacheTest {
         context = ContextThemeWrapper(app, R.style.Theme_C001apk)
     }
 
-    @Test fun sameSourceAndRenderInputsKeepTheExistingBuffer() {
-        val view = LinkTextView(context)
-        view.setText("same source", TextView.BufferType.SPANNABLE)
-        val rendered = view.text
+    private fun feedText() = LinkTextView(context).apply { reuseRepeatedText = true }
 
-        view.setText("same source", TextView.BufferType.SPANNABLE)
+    @Test fun sameSourceAndRenderInputsKeepTheExistingLink() {
+        val view = feedText()
+        val source = "<a href=\"/u/123\">作者</a>"
+        view.setText(source, TextView.BufferType.SPANNABLE)
+        val rendered = view.text as Spanned
+        assertEquals("作者", rendered.toString())
+        assertEquals(1, rendered.getSpans(0, rendered.length, MyURLSpan::class.java).size)
+
+        view.setText(source, TextView.BufferType.SPANNABLE)
 
         assertSame(rendered, view.text)
     }
 
-    @Test fun changedSourceRendersAndReplacesTheBuffer() {
+    @Test fun repeatedTextWithoutOptInStillReplacesTheBuffer() {
         val view = LinkTextView(context)
+        view.setText("same source", TextView.BufferType.SPANNABLE)
+        val previous = view.text
+
+        view.setText("same source", TextView.BufferType.SPANNABLE)
+
+        assertNotSame(previous, view.text)
+    }
+
+    @Test fun selectableTextStillReplacesTheBuffer() {
+        val view = feedText().apply { setTextIsSelectable(true) }
+        view.setText("same source", TextView.BufferType.SPANNABLE)
+        val previous = view.text
+
+        view.setText("same source", TextView.BufferType.SPANNABLE)
+
+        assertNotSame(previous, view.text)
+    }
+
+    @Test fun changedSourceRendersAndReplacesTheBuffer() {
+        val view = feedText()
         view.setText("first source", TextView.BufferType.SPANNABLE)
         val previous = view.text
 
@@ -51,7 +77,7 @@ class LinkTextViewRenderCacheTest {
     }
 
     @Test fun changedTextSizeRendersTheSameSourceAgain() {
-        val view = LinkTextView(context)
+        val view = feedText()
         view.setText("same source", TextView.BufferType.SPANNABLE)
         val previous = view.text
 
@@ -61,26 +87,29 @@ class LinkTextViewRenderCacheTest {
         assertNotSame(previous, view.text)
     }
 
-    @Test fun changedEmojiPreferenceRendersTheSameSourceAgain() {
-        val view = LinkTextView(context)
-        val source = "same [emoji] source"
+    @Test fun literalAndHtmlEncodedBadgesFollowTheCurrentEmojiPreference() {
         val original = PrefManager.showEmoji
         try {
-            PrefManager.showEmoji = !original
-            view.setText(source, TextView.BufferType.SPANNABLE)
-            val previous = view.text
-
-            PrefManager.showEmoji = original
-            view.setText(source, TextView.BufferType.SPANNABLE)
-
-            assertNotSame(previous, view.text)
+            for (source in listOf("[置顶]", "&#91;置顶&#93;")) {
+                val view = feedText()
+                for ((enabled, expectedSpans) in listOf(false to 0, true to 1, false to 0)) {
+                    PrefManager.showEmoji = enabled
+                    view.setText(source, TextView.BufferType.SPANNABLE)
+                    val rendered = view.text as Spanned
+                    assertEquals("[置顶]", rendered.toString())
+                    assertEquals(
+                        source, expectedSpans,
+                        rendered.getSpans(0, rendered.length, CenteredImageSpan::class.java).size
+                    )
+                }
+            }
         } finally {
             PrefManager.showEmoji = original
         }
     }
 
     @Test fun editableBufferIsResetWhenTheSameSourceIsSetAgain() {
-        val view = LinkTextView(context)
+        val view = feedText()
         view.setText("same source", TextView.BufferType.EDITABLE)
         (view.text as Editable).replace(0, view.text.length, "user edit")
 
@@ -90,7 +119,7 @@ class LinkTextViewRenderCacheTest {
     }
 
     @Test fun changedBufferTypeRendersTheSameSourceAgain() {
-        val view = LinkTextView(context)
+        val view = feedText()
         view.setText("same source", TextView.BufferType.NORMAL)
         val previous = view.text
 

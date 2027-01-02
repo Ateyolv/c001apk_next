@@ -4,6 +4,7 @@ package com.example.c001apk.view
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.text.Editable
 import android.text.Selection
 import android.text.Spannable
 import android.text.Spanned
@@ -15,7 +16,6 @@ import android.view.MotionEvent
 import android.widget.TextView
 import com.example.c001apk.R
 import com.example.c001apk.diagnostics.WorkProbe
-import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.SpannableStringBuilderUtil
 import io.noties.markwon.ext.tables.TableRowSpan
 import rikka.material.widget.FakeFontWeightMaterialTextView
@@ -36,15 +36,20 @@ class LinkTextView : FakeFontWeightMaterialTextView {
      */
     private var linkAsChip = false
 
-    // 复用的 View 可能再次收到相同正文；只记录最近一次输入，不跨 View 共享 Spannable。
-    // Span/回调可能持有当前 Context，不能把渲染结果缓存到别的 View 共用。
-    private var hasRenderedText = false
-    private var renderedSource = ""
-    private var renderedTextSize = 0f
-    private var renderedLinkAsChip = false
-    private var renderedEmojiEnabled = false
-    private var renderedBufferType: BufferType? = null
-    private var renderedConfiguration = 0
+    // 只由动态列表行启用；详情、私信等仍按正常 TextView 语义绑定。
+    internal var reuseRepeatedText = false
+
+    // 记录同一个 View 的最近一次渲染，不跨 View 共享带有 Context 的 Span。
+    private data class RenderedText(
+        val source: String,
+        val size: Float,
+        val linkAsChip: Boolean,
+        val type: BufferType?,
+        val configuration: Int,
+        val buffer: CharSequence
+    )
+
+    private var renderedText: RenderedText? = null
 
     constructor(context: Context) : super(context)
     constructor(context: Context, attrs: AttributeSet?) : super(context, attrs) {
@@ -148,17 +153,19 @@ class LinkTextView : FakeFontWeightMaterialTextView {
     override fun setText(text: CharSequence?, type: BufferType?) {
         val source = text.toString()
         val size = textSize
-        val emojiEnabled = source.indexOf('[') >= 0 && PrefManager.showEmoji
-        val configuration = resources.configuration.hashCode()
-        if (hasRenderedText && type != BufferType.EDITABLE &&
-            renderedSource == source && renderedTextSize == size &&
-            renderedLinkAsChip == linkAsChip && renderedEmojiEnabled == emojiEnabled &&
-            renderedBufferType == type && renderedConfiguration == configuration
+        val canReuse = reuseRepeatedText && text is String &&
+            type != BufferType.EDITABLE && !isTextSelectable
+        val previous = if (canReuse) renderedText else null
+        if (previous != null && previous.source == source && previous.size == size &&
+            previous.linkAsChip == linkAsChip && previous.type == type &&
+            previous.configuration == resources.configuration.hashCode() &&
+            previous.buffer === this.text
         ) {
-            updateLinkMovementMethod()
+            WorkProbe.measure("text.render.reused") { updateLinkMovementMethod() }
             return
         }
 
+        renderedText = null
         val spText = SpannableStringBuilderUtil.setText(
             context,
             source,
@@ -170,13 +177,16 @@ class LinkTextView : FakeFontWeightMaterialTextView {
         updateLinkMovementMethod()
         scheduleTableRows(spText)
 
-        renderedSource = source
-        renderedTextSize = size
-        renderedLinkAsChip = linkAsChip
-        renderedEmojiEnabled = emojiEnabled
-        renderedBufferType = type
-        renderedConfiguration = configuration
-        hasRenderedText = true
+        // HTML/Markdown 可能把实体解码为 '['。表情设置和表情包可以独立变化，
+        // 解析后含潜在表情标记的文本始终重渲染。
+        if (canReuse && spText.indexOf('[') < 0) {
+            val buffer = this.text
+            if (buffer != null && buffer !is Editable) {
+                renderedText = RenderedText(
+                    source, size, linkAsChip, type, resources.configuration.hashCode(), buffer
+                )
+            }
+        }
     }
 
     private fun updateLinkMovementMethod() {
