@@ -94,6 +94,55 @@ class WorkProbeTest {
         }
     }
 
+    @Test fun callbackAggregatesDoNotEvictParentSlowEvents() {
+        WorkProbe.start(android.os.SystemClock.elapsedRealtime())
+        try {
+            WorkProbe.page("TestActivity")
+            WorkProbe.record("feed.row.flush", 5_000_000L)
+            repeat(150) {
+                WorkProbe.record("feed.row.flush.grid", 2_000_000L, includeInTimeline = false)
+            }
+
+            val report = WorkProbe.report()
+            val operations = report.getJSONArray("operations")
+            assertEquals(2, operations.length())
+            val grid = operations.getJSONObject(1)
+            assertEquals("TestActivity/feed.row.flush.grid", grid.getString("group"))
+            assertEquals(150, grid.getInt("calls"))
+            assertEquals(150, grid.getInt("over1ms"))
+            val slowEvents = report.getJSONArray("slowEvents")
+            assertEquals(1, slowEvents.length())
+            assertEquals("feed.row.flush", slowEvents.getJSONObject(0).getString("operation"))
+            assertEquals(0L, report.getLong("omittedGroupsOrSlowEvents"))
+        } finally {
+            WorkProbe.stop()
+        }
+    }
+
+    @Test fun callbackScopeEndsEvenIfFlushThrows() {
+        WorkProbe.start(android.os.SystemClock.elapsedRealtime())
+        try {
+            WorkProbe.page("TestActivity")
+            val failure = IllegalStateException("synthetic failure")
+            val caught = runCatching {
+                WorkProbe.measureFeedRowFlush { throw failure }
+            }.exceptionOrNull()
+            assertTrue(caught === failure)
+
+            val result = WorkProbe.measureFeedRowAdapter("feed.row.flush.grid") { "bound" }
+            assertEquals("bound", result)
+            val operations = WorkProbe.report().getJSONArray("operations")
+            if (com.example.c001apk.BuildConfig.UI_DIAGNOSTICS) {
+                assertEquals(1, operations.length())
+                assertEquals("TestActivity/feed.row.flush", operations.getJSONObject(0).getString("group"))
+            } else {
+                assertEquals(0, operations.length())
+            }
+        } finally {
+            WorkProbe.stop()
+        }
+    }
+
     @Test fun exceptionTimingIsCountedWithoutChangingTheException() {
         WorkProbe.start(android.os.SystemClock.elapsedRealtime())
         WorkProbe.page("TestActivity")

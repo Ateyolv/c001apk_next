@@ -66,15 +66,37 @@ internal object WorkProbe {
 
     @Synchronized fun stop() { active = false; started = false }
 
-    inline fun <T> measure(operation: String, action: () -> T): T {
+    // Only set and restored on the main thread, around a synchronous full-row flush.
+    @PublishedApi
+    internal var insideFeedRowFlush = false
+
+    inline fun <T> measure(
+        operation: String,
+        includeInTimeline: Boolean = true,
+        action: () -> T
+    ): T {
         if (!BuildConfig.UI_DIAGNOSTICS || !active || Looper.myLooper() != Looper.getMainLooper()) return action()
         val t0 = SystemClock.elapsedRealtimeNanos()
         try { return action() }
-        finally { record(operation, SystemClock.elapsedRealtimeNanos() - t0) }
+        finally { record(operation, SystemClock.elapsedRealtimeNanos() - t0, includeInTimeline) }
+    }
+
+    inline fun <T> measureFeedRowFlush(action: () -> T): T {
+        if (!BuildConfig.UI_DIAGNOSTICS || !active || Looper.myLooper() != Looper.getMainLooper()) return action()
+        val previous = insideFeedRowFlush
+        insideFeedRowFlush = true
+        try { return measure("feed.row.flush", action = action) }
+        finally { insideFeedRowFlush = previous }
+    }
+
+    inline fun <T> measureFeedRowAdapter(operation: String, action: () -> T): T {
+        if (!BuildConfig.UI_DIAGNOSTICS || !insideFeedRowFlush) return action()
+        // Keep nested callback aggregates without evicting existing slow events faster.
+        return measure(operation, includeInTimeline = false, action = action)
     }
 
     @PublishedApi
-    @Synchronized internal fun record(operation: String, ns: Long) {
+    @Synchronized internal fun record(operation: String, ns: Long, includeInTimeline: Boolean = true) {
         if (!active) { late++; return }
         if (Looper.myLooper() != Looper.getMainLooper()) { wrongThread++; return }
         if (!OP.matches(operation) || operation.length > MAX_LABEL) { discarded++; return }
@@ -90,7 +112,7 @@ internal object WorkProbe {
         }
         val duration = ns.coerceAtLeast(0L)
         stats.add(duration)
-        if (duration >= SLOW_MS * 1_000_000) {
+        if (includeInTimeline && duration >= SLOW_MS * 1_000_000) {
             if (slow.size >= MAX_SLOW) { slow.removeFirst(); discarded++ }
             slow.addLast(Slow((SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L),
                 currentPage, operation, duration / 1e6))

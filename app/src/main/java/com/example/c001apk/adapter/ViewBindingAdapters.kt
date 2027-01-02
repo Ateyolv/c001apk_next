@@ -15,6 +15,7 @@ import androidx.core.view.isVisible
 import androidx.databinding.BindingAdapter
 import com.example.c001apk.R
 import com.example.c001apk.constant.Constants
+import com.example.c001apk.diagnostics.WorkProbe
 import com.example.c001apk.logic.model.FeedArticleContentBean
 import com.example.c001apk.logic.model.HomeFeedResponse
 import com.example.c001apk.logic.model.UserProfileResponse
@@ -177,7 +178,7 @@ fun setRows(
     targetRow: HomeFeedResponse.TargetRow?,
     relationRows: ArrayList<HomeFeedResponse.RelationRows>?,
     isFeedContent: Boolean?
-) {
+) = WorkProbe.measureFeedRowAdapter("feed.row.flush.relatedRows") {
     // 同一位置复用已有胶囊，只补齐/移除差额。绑定时总是更新图片和点击目标。
     val rows = relationRows.orEmpty()
     val target = targetRow?.takeIf { it.id != null && relationRows != null }
@@ -221,11 +222,11 @@ fun setGridView(
     pic: String?,
     picArr: List<String>?,
     feedType: String?
-) {
+) = WorkProbe.measureFeedRowAdapter("feed.row.flush.grid") {
     if (picArr.isNullOrEmpty()) {
         imageView.setUrlList(emptyList())
         imageView.isVisible = false
-        return
+        return@measureFeedRowAdapter
     }
     imageView.isVisible = true
     val useCover = feedType == "feedArticle" || feedType == "trade"
@@ -286,8 +287,7 @@ fun setCustomText(
     icon: Drawable?,
     isHtml: Boolean?,
     isRichText: Boolean?
-) {
-
+) = WorkProbe.measureFeedRowAdapter("feed.row.flush.customText") {
     icon?.let {
         val size = textView.textSize.toInt()
         icon.setBounds(0, 0, size, size)
@@ -321,20 +321,22 @@ fun setCustomText(
 }
 
 @BindingAdapter("setHotReply")
-fun setHotReply(hotReply: TextView, replyRow: HomeFeedResponse.ReplyRows?) {
-    if (replyRow != null) {
-        hotReply.isVisible = true
-        hotReply.highlightColor = Color.TRANSPARENT
-        hotReply.movementMethod = LinkMovementMethodCompat.getInstance()
-        hotReply.text = SpannableStringBuilderUtil.setText(
-            hotReply.context,
-            replyRow.message.toString(),
-            hotReply.textSize,
-            replyRow.picArr
-        )
-    } else
-        hotReply.isVisible = false
-}
+fun setHotReply(hotReply: TextView, replyRow: HomeFeedResponse.ReplyRows?) =
+    WorkProbe.measureFeedRowAdapter("feed.row.flush.hotReply") {
+        if (replyRow != null) {
+            hotReply.isVisible = true
+            hotReply.highlightColor = Color.TRANSPARENT
+            hotReply.movementMethod = LinkMovementMethodCompat.getInstance()
+            hotReply.text = SpannableStringBuilderUtil.setText(
+                hotReply.context,
+                replyRow.message.toString(),
+                hotReply.textSize,
+                replyRow.picArr
+            )
+        } else {
+            hotReply.isVisible = false
+        }
+    }
 
 
 @BindingAdapter("setImage")

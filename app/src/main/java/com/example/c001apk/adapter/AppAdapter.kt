@@ -217,7 +217,7 @@ class AppAdapter(
             WorkProbe.measure("feed.row.holder.extra") { binding.extraPart.bind(data) }
         }
 
-        internal override fun flushBindings() = WorkProbe.measure("feed.row.flush") {
+        internal override fun flushBindings() = WorkProbe.measureFeedRowFlush {
             super.flushBindings()
         }
 
