@@ -28,7 +28,6 @@ import com.example.c001apk.ui.home.IOnTabClickContainer
 import com.example.c001apk.ui.home.IOnTabClickListener
 import com.example.c001apk.ui.main.IOnBottomClickContainer
 import com.example.c001apk.ui.main.IOnBottomClickListener
-import com.example.c001apk.ui.main.MainActivity
 import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.TokenDeviceUtils.getLastingInstallTime
 import com.example.c001apk.util.dp
@@ -157,6 +156,18 @@ class HomeFeedFragment : BaseAppFragment<HomeFeedViewModel>(), IOnTabClickListen
     override fun initView() {
         super.initView()
 
+        if (viewModel.type == "feed") {
+            binding.recyclerView.apply {
+                // 首页卡片在加载/刷新时会触发大量 DiffUtil 更新；默认 ItemAnimator
+                // 会在列表仍滚动时额外启动变化动画，放大长帧。首页保留内容更新，去掉逐项动画。
+                itemAnimator = null
+                // 列表始终占满父容器，数据变化不会改变 RecyclerView 自身尺寸。
+                setHasFixedSize(true)
+                // 小幅保留离屏卡片，减少短距离回滑时的重绑/富文本重排；避免过大缓存占内存。
+                setItemViewCacheSize(4)
+            }
+        }
+
         binding.vfContainer.setOnDisplayedChildChangedListener {
             binding.recyclerView.setSpaceFooterView(placeHolderAdapter)
         }
@@ -237,14 +248,6 @@ class HomeFeedFragment : BaseAppFragment<HomeFeedViewModel>(), IOnTabClickListen
             Intent(requireContext(), ReplyActivity::class.java).putExtra("type", type)
         }
         TransitionAnim.startActivity(requireContext(), intent, sheet = !isArticle)
-    }
-
-    override fun onScrolled(dy: Int) {
-        if (dy > 0) {
-            (activity as? MainActivity)?.hideNavigationView()
-        } else if (dy < 0) {
-            (activity as? MainActivity)?.showNavigationView()
-        }
     }
 
     override fun onPause() {

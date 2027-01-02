@@ -85,6 +85,35 @@ class ListBindingCostTest {
         println("List cost: miniCardBinds=20 adapters=${adapters.size} managers=${managers.size}")
     }
 
+    @Test fun feedMoreButtonTracksReusedBody() {
+        fun feed(id: Int, lines: Int): HomeFeedResponse.Data = LenientGson.gson.fromJson(
+            """{"id":"$id","entityType":"feed","entityId":"$id","dateline":1700000000,"message":${LenientGson.gson.toJson((1..lines).joinToString("\n") { "Line $it" })}}""",
+            HomeFeedResponse.Data::class.java
+        )
+        val adapter = AppAdapter(listener)
+        adapter.submitList(listOf(feed(1, 5), feed(2, 6), feed(3, 7), feed(4, 5), feed(5, 0)))
+        val holder = adapter.createViewHolder(parent, adapter.getItemViewType(0)) as AppAdapter.FeedViewHolder
+        fun layoutBody() {
+            val body = holder.binding.message
+            body.measure(
+                View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            body.layout(0, 0, body.measuredWidth, body.measuredHeight)
+            body.viewTreeObserver.dispatchOnPreDraw()
+        }
+        for (i in 0..3) {
+            adapter.onBindViewHolder(holder, i)
+            if (i == 2) assertEquals(View.VISIBLE, holder.binding.messageMore.visibility)
+            layoutBody()
+            assertEquals(if (i in 1..2) View.VISIBLE else View.GONE, holder.binding.messageMore.visibility)
+        }
+        adapter.onBindViewHolder(holder, 1)
+        layoutBody()
+        adapter.onBindViewHolder(holder, 4)
+        assertEquals(View.GONE, holder.binding.messageMore.visibility)
+    }
+
     @Test fun likeIconRebinds() {
         val view = TextView(parent.context)
         val icons = IdentityHashMap<Drawable, Unit>()

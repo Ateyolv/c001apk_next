@@ -257,6 +257,7 @@ private class FrameTotals {
 
 private class Group {
     private val duration = DurationStats()
+    private var pageScrolling: PageScrollStats? = null
     private var slow = 0L
     private var scrolling = 0L
     private var scrollingSlow = 0L
@@ -268,7 +269,11 @@ private class Group {
 
     fun add(total: Long, budget: Long, deadline: Long, context: FrameContext) {
         duration.add(total)
-        if (context.scrolling) scrolling++
+        if (context.scrolling) {
+            scrolling++
+            val stats = pageScrolling ?: PageScrollStats().also { pageScrolling = it }
+            stats.add(total, context.refreshNs, deadline)
+        }
         if (total > context.refreshNs) overRefresh++
         if (deadline > 0L) deadlines++
         if (total > 700 * MS) frozen++
@@ -301,6 +306,31 @@ private class Group {
             put("(3,6]", distribution[2])
             put("(6,+inf)", distribution[3])
         })
+        put("scrolling", pageScrolling?.json() ?: JSONObject().put("frames", 0))
+    }
+}
+
+/** Per-page scrolling metrics; allocated only after this page first scrolls. */
+internal class PageScrollStats {
+    private val duration = DurationStats()
+    private var overRefresh = 0L
+    private var deadlines = 0L
+    private var missed = 0L
+
+    fun add(total: Long, refreshNs: Long, deadlineNs: Long) {
+        duration.add(total)
+        if (total > refreshNs) overRefresh++
+        if (deadlineNs > 0L) {
+            deadlines++
+            if (total > deadlineNs) missed++
+        }
+    }
+
+    fun json() = duration.json().apply {
+        put("frames", duration.size)
+        put("overRefreshBudgetFrames", overRefresh)
+        put("deadlineFrames", deadlines)
+        put("missedDeadlineFrames", missed)
     }
 }
 

@@ -85,6 +85,7 @@ val verTag = (findProperty("overrideVersionName") as String?)?.takeIf { it.isNot
 val channel = (findProperty("channel") as String?)?.takeIf { it.isNotBlank() } ?: "release"
 // versionName 统一前缀（与仓库同名）：c001apk_next-V1.0.1-release
 val apkPrefix = "c001apk_next"
+val uiDiagnostics = channel == "diagnostics" || channel == "scrolltest"
 // 打包时刻，关于页显示用。固定按北京时间打：CI 跑在 UTC，不锁时区的话
 // 装机后会看到「编译于 04:12」这种跟本机钟点对不上的值。
 // 注意：这里不能写 java.time.*，Gradle Kotlin DSL 里 `java` 会解析成 JavaPluginExtension，
@@ -115,7 +116,7 @@ android {
         // 关于页显示「编译于 …」；纯展示字段，不参与逻辑
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
 
-        buildConfigField("boolean", "UI_DIAGNOSTICS", (channel == "diagnostics").toString())
+        buildConfigField("boolean", "UI_DIAGNOSTICS", uiDiagnostics.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -142,9 +143,10 @@ android {
             buildConfigField("boolean", "HTTP_LOG", (channel == "debug" || name == "debug").toString())
         }
         release {
-            if (channel == "diagnostics") {
-                applicationIdSuffix = ".diagnostics"
-                manifestPlaceholders["appLabel"] = "c001apk next · 界面诊断"
+            if (uiDiagnostics) {
+                applicationIdSuffix = if (channel == "scrolltest") ".scrolltest" else ".diagnostics"
+                manifestPlaceholders["appLabel"] = if (channel == "scrolltest")
+                    "c001apk next · 首页滑动测试" else "c001apk next · 界面诊断"
                 proguardFiles("diagnostics.pro")
             }
             if (channel == "perf") {

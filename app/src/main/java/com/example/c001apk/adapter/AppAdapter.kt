@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.PopupMenu
-import androidx.core.view.doOnNextLayout
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.databinding.ViewDataBinding
 import androidx.recyclerview.widget.GridLayoutManager
@@ -180,6 +180,20 @@ class AppAdapter(
             binding.extraPart.onOpen = { url, title ->
                 listener.onOpenLink(binding.root, url, title)
             }
+            binding.messageMore.setOnClickListener { view ->
+                val data = binding.data ?: return@setOnClickListener
+                val userInfo = data.userInfo
+                listener.onViewFeed(
+                    view, data.id, userInfo?.uid, userInfo?.username,
+                    userInfo?.userAvatar, data.deviceTitle, data.message,
+                    data.dateline?.toString(), null, null, data
+                )
+            }
+            // 每个 holder 只装一次回调。保留上一轮的显隐到新正文排版完成，
+            // 避免长文换长文时先 GONE 再 VISIBLE，反复请求父卡片布局。
+            binding.message.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                updateMessageMore()
+            }
         }
 
         override fun bind(data: HomeFeedResponse.Data) {
@@ -188,65 +202,29 @@ class AppAdapter(
             uid = data.uid ?: ""
             isStickTop = data.isStickTop == 1
 
-            binding.setVariable(BR.data, data)
-            binding.setVariable(BR.listener, listener)
-            binding.setVariable(
-                BR.likeData,
-                Like(
-                    data.likenum ?: "0",
-                    data.userAction?.like ?: 0
-                )
-            )
+            binding.data = data
+            binding.listener = listener
+            binding.likeData = Like(data.likenum ?: "0", data.userAction?.like ?: 0)
 
-            bindMessageMore(data)
+            // GONE 正文不一定收到布局回调；空正文直接收起入口。
+            if (data.message.isNullOrEmpty()) binding.messageMore.isVisible = false
             // 视频槽：非视频动态（以及视频动态拿不到可播地址）内部会自己整块隐藏
             binding.videoPart.bind(data)
             // 附加信息槽：二手 / 商品清单的跳转交给 ItemListener（自己只认链接，不认页面）
             binding.extraPart.bind(data)
         }
 
-        /**
-         * 正文被折叠成 [MESSAGE_COLLAPSED_LINES] 行时才露出「查看更多」（点了进详情页看全文）。
-         *
-         * 只能按排版结果判：同样的字数，窄屏 / 长链接都会让行数不同。而此刻
-         * `binding.message` 的 layout 还是上一条数据的，所以判定挂到 `doOnNextLayout` 上，
-         * 等这条绑定的文本排完版再算。回调有可能在 ViewHolder 被回收复用之后才跑到，
-         * 所以先用 id 对一下当前绑的还是不是同一条数据，别把别人的按钮点亮。
-         */
-        private fun bindMessageMore(data: HomeFeedResponse.Data) {
-            binding.messageMore.isVisible = false
-            if (data.message.isNullOrEmpty()) return
-
-            binding.messageMore.setOnClickListener { view ->
-                // userInfo 在模型里是可空的（databinding 表达式里直接取字段不会报，
-                // Kotlin 侧必须自己兜住）
-                val userInfo = data.userInfo
-                listener.onViewFeed(
-                    view, data.id, userInfo?.uid, userInfo?.username,
-                    userInfo?.userAvatar, data.deviceTitle, data.message,
-                    data.dateline?.toString(), null, null, data
-                )
-            }
-
-            val bindId = id
-            val lines = collapsedLines
-            binding.message.doOnNextLayout {
-                if (id != bindId) return@doOnNextLayout
-                val layout = binding.message.layout ?: return@doOnNextLayout
-                val lastLine = layout.lineCount - 1
-                val truncated = layout.lineCount > lines ||
-                        (lastLine >= 0 && layout.getEllipsisCount(lastLine) > 0)
-                binding.messageMore.isVisible = truncated
-            }
+        fun afterBinding() {
+            // 视图尺寸可能不变但正文已重新排版；在下一次绘制前按新 Layout 校准截断状态。
+            binding.message.doOnPreDraw { updateMessageMore() }
         }
 
-        /** 正文折叠行数，与 item_home_feed.xml 里 message 的 maxLines 保持一致 */
-        private val collapsedLines: Int
-            get() = MESSAGE_COLLAPSED_LINES
-
-        companion object {
-            /** 正文折叠行数，与 item_home_feed.xml 里 message 的 maxLines 保持一致 */
-            private const val MESSAGE_COLLAPSED_LINES = 5
+        private fun updateMessageMore() {
+            if (binding.data?.message.isNullOrEmpty()) return
+            val layout = binding.message.layout ?: return
+            val lastLine = layout.lineCount - 1
+            binding.messageMore.isVisible = layout.lineCount > binding.message.maxLines ||
+                (lastLine >= 0 && layout.getEllipsisCount(lastLine) > 0)
         }
     }
 
@@ -1150,6 +1128,11 @@ class AppAdapter(
                 )
             }
         }
+    }
+
+    override fun onBindViewHolder(holder: BaseViewHolder<ViewDataBinding>, position: Int) {
+        super.onBindViewHolder(holder, position)
+        if (holder is FeedViewHolder) holder.afterBinding()
     }
 
     override fun onBindViewHolder(
