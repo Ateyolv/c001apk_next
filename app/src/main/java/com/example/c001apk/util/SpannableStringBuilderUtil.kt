@@ -24,6 +24,7 @@ import com.example.c001apk.view.CenteredImageSpan
 import com.example.c001apk.view.MyURLSpan
 import com.google.android.material.color.MaterialColors
 import io.noties.markwon.core.spans.CodeBlockSpan
+import com.example.c001apk.diagnostics.WorkProbe
 
 object SpannableStringBuilderUtil {
 
@@ -32,15 +33,21 @@ object SpannableStringBuilderUtil {
         text: String,
         size: Float,
         imgList: List<String>?,
-        /**
-         * 正文**可用宽度**（px）。`> 0` 时 markdown 表格由 [MdTableSpan] 接管 ✓
-         * （按内容分配列宽；`<= 0` 保持原样交给 Markwon 的 TablePlugin ✓）
-         */
         availWidth: Int = 0,
-        // 注意：新参数一律加在这两个之前。showMoreReply 必须留在最后，
-        // FeedReplyAdapter 是用尾随 lambda 调它的（尾随 lambda 只会绑到最后一个参数上）。
         linkAsChip: Boolean = false,
         showMoreReply: (() -> Unit)? = null
+    ): SpannableStringBuilder = WorkProbe.measure("text.render") {
+        renderText(mContext, text, size, imgList, availWidth, linkAsChip, showMoreReply)
+    }
+
+    private fun renderText(
+        mContext: Context,
+        text: String,
+        size: Float,
+        imgList: List<String>?,
+        availWidth: Int,
+        linkAsChip: Boolean,
+        showMoreReply: (() -> Unit)?
     ): SpannableStringBuilder {
         // 代码块复制按钮的占位符可能在文本被二次渲染时残留，先剔除
         val src = text.replace(PLACEHOLDER, "")

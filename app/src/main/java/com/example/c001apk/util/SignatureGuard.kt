@@ -35,6 +35,15 @@ object SignatureGuard {
     private const val OFFICIAL_SIGNATURE =
         "9e7692d0d3f996476c81be80841fc638530eeb1285c8ba325b65ca47af190ec8"
 
+    // Independently packaged diagnostics builds have a separate, pinned signing identity.
+    private const val DIAGNOSTIC_SIGNATURE =
+        "d7af5683d2df5e189b4ff81f13e2a8aeb0886cfb324170b8bc6550dfe19be770"
+
+    internal fun matchesSigner(packageName: String, digest: String): Boolean =
+        if (BuildConfig.UI_DIAGNOSTICS && packageName == "com.example.c001apk.diagnostics") {
+            digest == DIAGNOSTIC_SIGNATURE
+        } else digest == OFFICIAL_SIGNATURE
+
     /** 本包签名是不是官方的；null = 还没查过（进程内只查一次） */
     private var official: Boolean? = null
 
@@ -65,7 +74,7 @@ object SignatureGuard {
         official?.let { return it }
         // debug 包不校验：调试签名必然对不上官方哈希
         val result = BuildConfig.DEBUG ||
-            readSignatures(context).any { it == OFFICIAL_SIGNATURE }
+            readSignatures(context).any { matchesSigner(context.packageName, it) }
         official = result
         return result
     }

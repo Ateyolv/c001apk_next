@@ -109,17 +109,20 @@ internal object SelfUpdates : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityStarted(activity: Activity) {
         // On a fresh install wait for completion of the guide and the user's checkbox choice.
+        if (com.example.c001apk.BuildConfig.UI_DIAGNOSTICS) return
         if (started || activity is OnboardingActivity || !PrefManager.onboarded) return
         started = true
         restart(manual = false)
     }
 
     fun preferencesChanged() {
+        if (com.example.c001apk.BuildConfig.UI_DIAGNOSTICS) return
         started = true
         restart(manual = false)
     }
 
     suspend fun checkNow(): UpdateState {
+        if (com.example.c001apk.BuildConfig.UI_DIAGNOSTICS) return UpdateState.Current
         started = true
         return when (val current = state.value) {
             is UpdateState.Waiting, is UpdateState.Downloading -> current

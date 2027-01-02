@@ -115,6 +115,7 @@ android {
         // 关于页显示「编译于 …」；纯展示字段，不参与逻辑
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
 
+        buildConfigField("boolean", "UI_DIAGNOSTICS", (channel == "diagnostics").toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -141,6 +142,11 @@ android {
             buildConfigField("boolean", "HTTP_LOG", (channel == "debug" || name == "debug").toString())
         }
         release {
+            if (channel == "diagnostics") {
+                applicationIdSuffix = ".diagnostics"
+                manifestPlaceholders["appLabel"] = "c001apk next · 界面诊断"
+                proguardFiles("diagnostics.pro")
+            }
             if (channel == "perf") {
                 applicationIdSuffix = ".perf"
                 manifestPlaceholders["appLabel"] = "c001apk next · 性能版"

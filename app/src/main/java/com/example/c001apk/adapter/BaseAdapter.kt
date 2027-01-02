@@ -4,13 +4,16 @@ import androidx.databinding.ViewDataBinding
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import com.example.c001apk.logic.model.HomeFeedResponse
+import com.example.c001apk.diagnostics.WorkProbe
 
 abstract class BaseAdapter<T : ViewDataBinding> :
     ListAdapter<HomeFeedResponse.Data, BaseViewHolder<T>>(HomeFeedDiffCallback()) {
 
     override fun onBindViewHolder(holder: BaseViewHolder<T>, position: Int) {
-        holder.bind(currentList[position])
-        holder.dataBinding.executePendingBindings()
+        WorkProbe.measure("feed.list.bind") {
+            holder.bind(currentList[position])
+            holder.dataBinding.executePendingBindings()
+        }
     }
 }
 

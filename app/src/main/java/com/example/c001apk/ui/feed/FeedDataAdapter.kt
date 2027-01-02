@@ -21,6 +21,7 @@ import com.example.c001apk.logic.model.FeedArticleContentBean
 import com.example.c001apk.logic.model.HomeFeedResponse
 import com.example.c001apk.logic.model.Like
 import com.example.c001apk.view.SelectableLinkMovementMethod
+import com.example.c001apk.diagnostics.WorkProbe
 
 class FeedDataAdapter(
     private val listener: ItemListener,
@@ -302,7 +303,10 @@ class FeedDataAdapter(
         button.setOnClickListener { if (canRecommend()) onRecommend() }
     }
 
-    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) =
+        WorkProbe.measure("detail.feed.bind") { bindFull(holder, position) }
+
+    private fun bindFull(holder: RecyclerView.ViewHolder, position: Int) {
         when (holder) {
             is ArticleHeaderViewHolder -> holder.bind(header)
             is ArticleActionViewHolder -> holder.bind(header)
@@ -318,40 +322,37 @@ class FeedDataAdapter(
         holder: RecyclerView.ViewHolder,
         position: Int,
         payloads: MutableList<Any>
-    ) {
-        if (payloads.isEmpty()) {
-            onBindViewHolder(holder, position)
-        } else {
-            if (payloads.contains(RECOMMEND_PAYLOAD)) {
-                bindRecommend(holder)
-                if (payloads.all { it == RECOMMEND_PAYLOAD }) return
+    ) = WorkProbe.measure("detail.feed.payload") { bindPayload(holder, position, payloads) }
+
+    private fun bindPayload(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isEmpty()) return bindFull(holder, position)
+        if (payloads.contains(RECOMMEND_PAYLOAD)) {
+            bindRecommend(holder)
+            if (payloads.all { it == RECOMMEND_PAYLOAD }) return
+        }
+        if (payloads.contains(true)) {
+            if (holder is ArticleHeaderViewHolder) {
+                holder.bind(header)
+                return
             }
-            if (payloads.contains(true)) {
-                // 关注状态回填：动态在内容卡上，图文在头部作者行上
-                if (holder is ArticleHeaderViewHolder) {
-                    holder.bind(header)
-                    return
-                }
-                // 图文的互动栏也挂在 header 上，点赞后就靠这一支刷数字
-                if (holder is ArticleActionViewHolder) {
-                    holder.bind(header)
-                    return
-                }
-                with(holder as FeedViewHolder) {
-                    binding.setVariable(
-                        BR.likeData,
-                        Like(
-                            feedDataList?.getOrNull(0)?.likenum ?: "0",
-                            feedDataList?.getOrNull(0)?.userAction?.like ?: 0
-                        )
+            if (holder is ArticleActionViewHolder) {
+                holder.bind(header)
+                return
+            }
+            with(holder as FeedViewHolder) {
+                binding.setVariable(
+                    BR.likeData,
+                    Like(
+                        feedDataList?.getOrNull(0)?.likenum ?: "0",
+                        feedDataList?.getOrNull(0)?.userAction?.like ?: 0
                     )
-                    binding.setVariable(
-                        BR.followAuthor,
-                        feedDataList?.getOrNull(0)?.userAction?.followAuthor
-                            ?: Constants.FOLLOW_AUTHOR_UNKNOWN
-                    )
-                    binding.executePendingBindings()
-                }
+                )
+                binding.setVariable(
+                    BR.followAuthor,
+                    feedDataList?.getOrNull(0)?.userAction?.followAuthor
+                        ?: Constants.FOLLOW_AUTHOR_UNKNOWN
+                )
+                binding.executePendingBindings()
             }
         }
     }

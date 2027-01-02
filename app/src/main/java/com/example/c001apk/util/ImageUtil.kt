@@ -33,6 +33,7 @@ import com.bumptech.glide.request.transition.Transition
 import com.example.c001apk.R
 import com.example.c001apk.constant.Constants.USER_AGENT
 import com.example.c001apk.util.ClipboardUtil.copyText
+import com.example.c001apk.diagnostics.WorkProbe
 import com.example.c001apk.util.FileUtil.copyFile
 import com.example.c001apk.util.FileUtil.createFileByDeleteOldFile
 import com.example.c001apk.view.LongImageTopCropTransformation
@@ -78,21 +79,23 @@ object ImageUtil {
     internal fun shouldDimImages(view: View): Boolean =
         ResourceUtils.isNightMode(view.context.resources.configuration) && PrefManager.isColorFilter
 
-    @SuppressLint("CheckResult")
-    /**
-     * @param onFail 加载失败时回调（2026-10-25 加 ✓ 默认 null ✓ 老调用方不受影响 ✓）
-     *
-     *   为什么加：通用卡片的实体图标如果 URL 挂了，Glide 只是**留一块空白** ✗
-     *   而 ImageView 本身还占着 56dp ✗ => 卡片看起来就是"空的"✗
-     *   （话题页那张「机系统!」卡片就是这么来的 ✓）
-     *   => 调用方可以在失败时把图标 `isVisible = false` ✓ 卡片自然收缩 ✓
-     */
     fun showIMG(
         view: ImageView,
         url: String?,
         isCover: Boolean = false,
         coverOverlayColor: Int? = null,
         onFail: (() -> Unit)? = null,
+    ) = WorkProbe.measure("image.submit") {
+        showIMGImpl(view, url, isCover, coverOverlayColor, onFail)
+    }
+
+    @SuppressLint("CheckResult")
+    private fun showIMGImpl(
+        view: ImageView,
+        url: String?,
+        isCover: Boolean,
+        coverOverlayColor: Int?,
+        onFail: (() -> Unit)?
     ) {
         if (!url.isNullOrEmpty()) {
             // 离线存档的图是本机文件（见 UrlUtil.LOCAL_IMAGE_SCHEME）：交给 Glide 的 File

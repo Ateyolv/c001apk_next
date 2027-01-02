@@ -20,6 +20,7 @@ import com.example.c001apk.ui.feed.sameLikes
 import com.example.c001apk.ui.feed.sameReplyBody
 import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.dp
+import com.example.c001apk.diagnostics.WorkProbe
 
 
 class Reply2ReplyTotalAdapter(
@@ -126,19 +127,21 @@ class Reply2ReplyTotalAdapter(
         return ReplyViewHolder(binding, listener)
     }
 
-    override fun onBindViewHolder(holder: ReplyViewHolder, position: Int) {
-        holder.bind(currentList[position])
-    }
+    override fun onBindViewHolder(holder: ReplyViewHolder, position: Int) =
+        WorkProbe.measure("reply.total.bind") { holder.bind(currentList[position]) }
 
     override fun onBindViewHolder(
         holder: ReplyViewHolder,
         position: Int,
         payloads: MutableList<Any>
-    ) {
-        if (payloads.isEmpty() || payloads.any { it != true }) return onBindViewHolder(holder, position)
-        val reply = getItem(position)
-        holder.binding.likeData = Like(reply.likenum, reply.userAction?.like ?: 0)
-        holder.binding.executePendingBindings()
+    ) = WorkProbe.measure("reply.total.payload") {
+        if (payloads.isEmpty() || payloads.any { it != true }) {
+            holder.bind(currentList[position])
+        } else {
+            val reply = getItem(position)
+            holder.binding.likeData = Like(reply.likenum, reply.userAction?.like ?: 0)
+            holder.binding.executePendingBindings()
+        }
     }
 }
 

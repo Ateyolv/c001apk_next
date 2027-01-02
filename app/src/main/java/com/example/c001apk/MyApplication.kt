@@ -73,7 +73,7 @@ class MyApplication : Application() {
         // 静默心跳上报（2026-10-25 ✓）
         //   只在前台报 ✓ 间隔由服务器 beat.json 决定 ✓
         //   不管「自动检查更新」开关是开是关都报 ✓
-        statsBeacon.install(this)
+        if (!BuildConfig.UI_DIAGNOSTICS) statsBeacon.install(this)
 
         // 网络传输调试模式（设置 - 高级）：放开进程级 HttpsURLConnection 默认校验，
         // 不放开的话抓包时走系统默认栈的图片会全部加载失败

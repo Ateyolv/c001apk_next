@@ -18,6 +18,7 @@ import com.example.c001apk.databinding.ItemFeedReplyPreviewBinding
 import com.example.c001apk.logic.model.Like
 import com.example.c001apk.logic.model.TotalReplyResponse
 import com.example.c001apk.util.SpannableStringBuilderUtil
+import com.example.c001apk.diagnostics.WorkProbe
 import com.example.c001apk.util.dp
 import com.example.c001apk.view.SelectableLinkMovementMethod
 import com.google.android.material.color.MaterialColors
@@ -121,7 +122,10 @@ class FeedReplyAdapter(
         return ViewHolder(binding, listener)
     }
 
-    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) =
+        WorkProbe.measure("reply.feed.bind") { bindFull(holder, position) }
+
+    private fun bindFull(holder: ViewHolder, position: Int) {
         val reply = getItem(position)
         holder.binding.data = reply
         holder.binding.likeData = Like(reply.likenum, reply.userAction?.like ?: 0)
@@ -129,8 +133,11 @@ class FeedReplyAdapter(
         holder.binding.executePendingBindings()
     }
 
-    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isEmpty()) return onBindViewHolder(holder, position)
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) =
+        WorkProbe.measure("reply.feed.payload") { bindPayload(holder, position, payloads) }
+
+    private fun bindPayload(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isEmpty()) return bindFull(holder, position)
         var likes = false
         var preview = false
         for (payload in payloads) {
@@ -141,7 +148,7 @@ class FeedReplyAdapter(
                     likes = true
                     preview = true
                 }
-                else -> return onBindViewHolder(holder, position)
+                else -> return bindFull(holder, position)
             }
         }
         val reply = getItem(position)

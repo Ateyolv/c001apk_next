@@ -259,6 +259,19 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.preferenceDataStore = SettingsPreferenceDataStore()
         setPreferencesFromResource(R.xml.settings, rootKey)
+        if (BuildConfig.UI_DIAGNOSTICS && rootKey == null) {
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                order = -100
+                isPersistent = false
+                title = "界面诊断"
+                summary = "录制卡顿、查看统计、导出本地 JSON 报告"
+                setIcon(android.R.drawable.ic_menu_info_details)
+                setOnPreferenceClickListener {
+                    startActivity(Intent(requireContext(), com.example.c001apk.diagnostics.DiagnosticsActivity::class.java))
+                    true
+                }
+            })
+        }
 
         fun showCustomTransitionSettings(mode: String) {
             val custom = mode == TransitionAnim.MODE_CUSTOM

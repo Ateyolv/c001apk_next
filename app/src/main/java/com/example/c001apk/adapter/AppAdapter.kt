@@ -53,6 +53,7 @@ import com.example.c001apk.util.PrefManager
 import com.example.c001apk.ui.follow.FollowButton
 import com.example.c001apk.util.dp
 import com.example.c001apk.view.LinearItemDecoration1
+import com.example.c001apk.diagnostics.WorkProbe
 import com.google.android.material.color.MaterialColors
 
 private const val TYPE_SEARCH_SORT = 28
@@ -1155,48 +1156,38 @@ class AppAdapter(
         holder: BaseViewHolder<ViewDataBinding>,
         position: Int,
         payloads: MutableList<Any>
+    ) = WorkProbe.measure("feed.list.payload") { bindPayload(holder, position, payloads) }
+
+    private fun bindPayload(
+        holder: BaseViewHolder<ViewDataBinding>,
+        position: Int,
+        payloads: MutableList<Any>
     ) {
-        if (payloads.isEmpty()) {
-            onBindViewHolder(holder, position)
-        } else {
-            if (payloads[0] == true) {
-                when (holder) {
-                    is FeedViewHolder -> {
-                        holder.binding.setVariable(
-                            BR.likeData,
-                            Like(
-                                currentList[position].likenum ?: "0",
-                                currentList[position].userAction?.like ?: 0
-                            )
-                        )
-                        holder.binding.executePendingBindings()
-                    }
-
-                    is FeedCoverViewHolder -> {
-                        holder.binding.setVariable(
-                            BR.likeData,
-                            Like(
-                                currentList[position].likenum ?: "0",
-                                currentList[position].userAction?.like ?: 0
-                            )
-                        )
-                        holder.binding.executePendingBindings()
-                    }
-
-                    is FeedReplyViewHolder -> {
-                        holder.binding.setVariable(
-                            BR.likeData,
-                            Like(
-                                currentList[position].likenum ?: "0",
-                                currentList[position].userAction?.like ?: 0
-                            )
-                        )
-                        holder.binding.executePendingBindings()
-                    }
-
-                    is UserViewHolder -> holder.bindFollow(currentList[position])
-                }
+        if (payloads.isEmpty()) return onBindViewHolder(holder, position)
+        if (payloads[0] != true) return
+        when (holder) {
+            is FeedViewHolder -> {
+                holder.binding.setVariable(
+                    BR.likeData,
+                    Like(currentList[position].likenum ?: "0", currentList[position].userAction?.like ?: 0)
+                )
+                holder.binding.executePendingBindings()
             }
+            is FeedCoverViewHolder -> {
+                holder.binding.setVariable(
+                    BR.likeData,
+                    Like(currentList[position].likenum ?: "0", currentList[position].userAction?.like ?: 0)
+                )
+                holder.binding.executePendingBindings()
+            }
+            is FeedReplyViewHolder -> {
+                holder.binding.setVariable(
+                    BR.likeData,
+                    Like(currentList[position].likenum ?: "0", currentList[position].userAction?.like ?: 0)
+                )
+                holder.binding.executePendingBindings()
+            }
+            is UserViewHolder -> holder.bindFollow(currentList[position])
         }
     }
 

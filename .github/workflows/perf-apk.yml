@@ -2,7 +2,7 @@ name: Android UI performance
 
 on:
   push:
-    branches: [perf/ui-smooth]
+    branches: [perf/ui-smooth, perf/ui-diagnostics]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,10 @@ jobs:
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
           chmod +x gradlew
       - name: Unit tests (including Robolectric)
-        run: ./gradlew :app:testDebugUnitTest -Pchannel=perf --stacktrace
+        run: |
+          channel=perf
+          if [[ "$GITHUB_REF_NAME" == "perf/ui-diagnostics" ]]; then channel=diagnostics; fi
+          bash gradlew :app:testDebugUnitTest -Pchannel="$channel" --stacktrace
       - name: Test and view-count summary
         if: always()
         run: |
@@ -40,9 +43,16 @@ jobs:
                       print('- ' + line)
           PY
       - name: Assemble minified release
-        run: >-
-          ./gradlew :app:assembleRelease -Pchannel=perf
-          -PoverrideVersionCode=10017 -PoverrideVersionName=V1.0.16-r2 --stacktrace
+        run: |
+          channel=perf
+          code=10017
+          version=V1.0.16-r2
+          if [[ "$GITHUB_REF_NAME" == "perf/ui-diagnostics" ]]; then
+            channel=diagnostics
+            code=10018
+            version=V1.0.16-ui
+          fi
+          bash gradlew :app:assembleRelease -Pchannel="$channel" -PoverrideVersionCode="$code" -PoverrideVersionName="$version" --stacktrace
       - name: Sign and verify APK
         env:
           PERF_KEYSTORE: ${{ secrets.PERF_KEYSTORE }}
@@ -53,16 +63,23 @@ jobs:
           echo "$PERF_KEYSTORE" | base64 -d > "$RUNNER_TEMP/perf.p12"
           mkdir dist
           apk=(app/build/outputs/apk/release/*.apk)
-          out="dist/$(basename "${apk[0]}" | tr -d '()' | sed 's/-perf/-perf-/')"
+          out="dist/$(basename "${apk[0]}" | tr -d '()')"
           "${tools}apksigner" sign --ks "$RUNNER_TEMP/perf.p12" --ks-key-alias perf \
             --ks-pass env:PERF_PASSWORD --key-pass env:PERF_PASSWORD --out "$out" "${apk[0]}"
           "${tools}apksigner" verify --verbose --print-certs "$out" | tee -a "$GITHUB_STEP_SUMMARY"
           "${tools}aapt" dump badging "$out" > "$RUNNER_TEMP/badging"
-          grep "^package: name='com.example.c001apk.perf'" "$RUNNER_TEMP/badging" | tee -a "$GITHUB_STEP_SUMMARY"
+          expected=com.example.c001apk.perf
+          artifact=c001apk-next-perf-${GITHUB_RUN_NUMBER}
+          if [[ "$GITHUB_REF_NAME" == "perf/ui-diagnostics" ]]; then
+            expected=com.example.c001apk.diagnostics
+            artifact=c001apk-next-ui-diagnostics-${GITHUB_RUN_NUMBER}
+          fi
+          grep "^package: name='$expected'" "$RUNNER_TEMP/badging" | tee -a "$GITHUB_STEP_SUMMARY"
           (cd dist && sha256sum *.apk | tee SHA256SUMS.txt) | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ARTIFACT_NAME=$artifact" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: c001apk-next-perf-${{ github.run_number }}
+          name: ${{ env.ARTIFACT_NAME }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -72,7 +89,7 @@ jobs:
 
   baseline:
     name: Original feed view count (38ec741)
-    if: github.event.created == true || github.event_name == 'workflow_dispatch'
+    if: github.ref_name == 'perf/ui-smooth' && (github.event.created == true || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,7 +111,7 @@ jobs:
 
   previous-performance:
     name: List binding costs on previous performance build (dc6bf90)
-    if: github.event.before == 'dc6bf9025e2b8330f30ad4686d4699cdaed09edf' || github.event_name == 'workflow_dispatch'
+    if: github.ref_name == 'perf/ui-smooth' && (github.event.before == 'dc6bf9025e2b8330f30ad4686d4699cdaed09edf' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

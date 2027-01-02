@@ -488,6 +488,11 @@
             android:theme="@style/Theme.C001apk" />
 
         <activity
+            android:name=".diagnostics.DiagnosticsActivity"
+            android:exported="false"
+            android:label="界面诊断" />
+
+        <activity
             android:name=".ui.settings.LogCenterActivity"
             android:exported="false"
             android:label="日志"
