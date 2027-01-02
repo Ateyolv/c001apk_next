@@ -14,6 +14,8 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.widget.TextView
 import com.example.c001apk.R
+import com.example.c001apk.diagnostics.WorkProbe
+import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.SpannableStringBuilderUtil
 import io.noties.markwon.ext.tables.TableRowSpan
 import rikka.material.widget.FakeFontWeightMaterialTextView
@@ -33,6 +35,16 @@ class LinkTextView : FakeFontWeightMaterialTextView {
      * 私信气泡要它一眼能认出来是能点的链接，默认 false 保持其它页面不变。
      */
     private var linkAsChip = false
+
+    // 复用的 View 可能再次收到相同正文；只记录最近一次输入，不跨 View 共享 Spannable。
+    // Span/回调可能持有当前 Context，不能把渲染结果缓存到别的 View 共用。
+    private var hasRenderedText = false
+    private var renderedSource = ""
+    private var renderedTextSize = 0f
+    private var renderedLinkAsChip = false
+    private var renderedEmojiEnabled = false
+    private var renderedBufferType: BufferType? = null
+    private var renderedConfiguration = 0
 
     constructor(context: Context) : super(context)
     constructor(context: Context, attrs: AttributeSet?) : super(context, attrs) {
@@ -134,22 +146,46 @@ class LinkTextView : FakeFontWeightMaterialTextView {
     }
 
     override fun setText(text: CharSequence?, type: BufferType?) {
-        val spText =
-            SpannableStringBuilderUtil.setText(
-                context,
-                text.toString(),
-                this.textSize,
-                null,
-                linkAsChip = linkAsChip
-            )
+        val source = text.toString()
+        val size = textSize
+        val emojiEnabled = source.indexOf('[') >= 0 && PrefManager.showEmoji
+        val configuration = resources.configuration.hashCode()
+        if (hasRenderedText && type != BufferType.EDITABLE &&
+            renderedSource == source && renderedTextSize == size &&
+            renderedLinkAsChip == linkAsChip && renderedEmojiEnabled == emojiEnabled &&
+            renderedBufferType == type && renderedConfiguration == configuration
+        ) {
+            updateLinkMovementMethod()
+            return
+        }
+
+        val spText = SpannableStringBuilderUtil.setText(
+            context,
+            source,
+            size,
+            null,
+            linkAsChip = linkAsChip
+        )
         super.setText(spText, type)
+        updateLinkMovementMethod()
+        scheduleTableRows(spText)
+
+        renderedSource = source
+        renderedTextSize = size
+        renderedLinkAsChip = linkAsChip
+        renderedEmojiEnabled = emojiEnabled
+        renderedBufferType = type
+        renderedConfiguration = configuration
+        hasRenderedText = true
+    }
+
+    private fun updateLinkMovementMethod() {
         if (isTextSelectable) {
             setTextIsSelectable(true)
             SelectableLinkMovementMethod.applyTo(this)
         } else {
             movementMethod = LocalLinkMovementMethod.instance
         }
-        scheduleTableRows(spText)
     }
 
     /**
