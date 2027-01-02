@@ -1,7 +1,7 @@
 package com.example.c001apk.view
 
 import android.app.Application
-import android.content.ContextThemeWrapper
+import android.view.ContextThemeWrapper
 import android.text.Editable
 import android.util.TypedValue
 import android.widget.TextView
